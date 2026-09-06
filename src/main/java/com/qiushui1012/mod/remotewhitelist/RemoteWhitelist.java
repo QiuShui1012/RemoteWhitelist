@@ -45,7 +45,7 @@ public final class RemoteWhitelist {
      * 生效）或 uuid 未知时返回 {@code false}。
      */
     public static boolean isRemoteWhitelisted(UUID uuid) {
-        RemoteWhitelistManager current = manager;
+        RemoteWhitelistManager current = RemoteWhitelist.manager;
         if (current == null) {
             return false;
         }
@@ -55,17 +55,17 @@ public final class RemoteWhitelist {
 
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
-        startManager(event.getServer());
+        this.startManager(event.getServer());
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
-        stopManager();
+        this.stopManager();
     }
 
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
-        registerCommands(event.getDispatcher());
+        this.registerCommands(event.getDispatcher());
     }
 
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -76,7 +76,7 @@ public final class RemoteWhitelist {
         java.util.function.Predicate<CommandSourceStack> admin = source ->
             source.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
         //#endif
-        dispatcher.register(Commands.literal(MOD_ID)
+        dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
                 .requires(admin)
                 .executes(this::reload))
@@ -90,7 +90,7 @@ public final class RemoteWhitelist {
     }
 
     private int reload(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = manager;
+        RemoteWhitelistManager current = RemoteWhitelist.manager;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
@@ -101,7 +101,7 @@ public final class RemoteWhitelist {
     }
 
     private int status(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = manager;
+        RemoteWhitelistManager current = RemoteWhitelist.manager;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
@@ -116,7 +116,7 @@ public final class RemoteWhitelist {
     }
 
     private int query(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = manager;
+        RemoteWhitelistManager current = RemoteWhitelist.manager;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
@@ -130,14 +130,15 @@ public final class RemoteWhitelist {
     }
 
     private synchronized void startManager(MinecraftServer server) {
-        if (manager != null) {
+        if (RemoteWhitelist.manager != null) {
             return;
         }
         Config.RemoteWhitelistConfig config = Config.snapshot();
         Path cacheFile = Config.cacheFile();
-        RemoteWhitelistManager.ConfigAccess access = configAccess(config, cacheFile);
-        manager = new RemoteWhitelistManager(access, new RemoteWhitelistStore(cacheFile), new AuthlibUuidLookup(server));
-        manager.start();
+        RemoteWhitelistManager.ConfigAccess access = RemoteWhitelist.configAccess(config, cacheFile);
+        RemoteWhitelist.manager = new RemoteWhitelistManager(
+            access, new RemoteWhitelistStore(cacheFile), new AuthlibUuidLookup(server));
+        RemoteWhitelist.manager.start();
     }
 
     private static RemoteWhitelistManager.ConfigAccess configAccess(
@@ -172,9 +173,9 @@ public final class RemoteWhitelist {
     }
 
     private synchronized void stopManager() {
-        if (manager != null) {
-            manager.stop();
-            manager = null;
+        if (RemoteWhitelist.manager != null) {
+            RemoteWhitelist.manager.stop();
+            RemoteWhitelist.manager = null;
         }
     }
 }

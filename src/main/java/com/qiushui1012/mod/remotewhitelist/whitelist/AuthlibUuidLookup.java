@@ -34,15 +34,16 @@ public final class AuthlibUuidLookup implements UuidLookup {
     public Map<String, UUID> resolve(List<String> names) {
         Map<String, UUID> result = new LinkedHashMap<>();
         for (String name : names) {
-            if (absent.containsKey(name)) {
+            if (this.absent.containsKey(name)) {
                 continue;
             }
             Optional<UUID> uuid = this.lookup(name);
             if (uuid.isPresent()) {
                 result.put(name, uuid.get());
             } else {
-                absent.put(name, Boolean.TRUE);
-                LOGGER.warn("No uuid could be resolved for player '{}' through the server's profile services", name);
+                this.absent.put(name, Boolean.TRUE);
+                AuthlibUuidLookup.LOGGER.warn(
+                    "No uuid could be resolved for player '{}' through the server's profile services", name);
             }
         }
         return result;
@@ -52,7 +53,7 @@ public final class AuthlibUuidLookup implements UuidLookup {
         //#if MC >= 26_01_02
         //$$ // 资料库会在调用线程上同步应答。
         //$$ java.util.List<UUID> found = new java.util.ArrayList<>();
-        //$$ com.mojang.authlib.GameProfileRepository repository = server.services().profileRepository();
+        //$$ com.mojang.authlib.GameProfileRepository repository = this.server.services().profileRepository();
         //$$ try {
         //$$     repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
         //$$         new com.mojang.authlib.ProfileLookupCallback() {
@@ -63,18 +64,20 @@ public final class AuthlibUuidLookup implements UuidLookup {
         //$$
         //$$             @Override
         //$$             public void onProfileLookupFailed(String profileName, Exception exception) {
-        //$$                 LOGGER.warn("Profile lookup failed for player '{}': {}", profileName, exception.toString());
+        //$$                 AuthlibUuidLookup.LOGGER.warn(
+        //$$                     "Profile lookup failed for player '{}': {}", profileName, exception.toString());
         //$$             }
         //$$         });
         //$$ } catch (RuntimeException e) {
-        //$$     LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+        //$$     AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
         //$$ }
         //$$ return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
         //#else
         try {
-            return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join().map(com.mojang.authlib.GameProfile::getId);
+            return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join()
+                .map(com.mojang.authlib.GameProfile::getId);
         } catch (RuntimeException e) {
-            LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+            AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
             return Optional.empty();
         }
         //#endif

@@ -70,50 +70,51 @@ public final class RemoteWhitelistManager {
         this.store = store;
         this.resolver = resolver;
         this.http = HttpClient.newBuilder()
-            .connectTimeout(REQUEST_TIMEOUT)
+            .connectTimeout(RemoteWhitelistManager.REQUEST_TIMEOUT)
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
     }
 
     public RemoteWhitelistStore store() {
-        return store;
+        return this.store;
     }
 
     /** 加载磁盘缓存并在工作线程上启动首次拉取。 */
     public void start() {
-        if (!running.compareAndSet(false, true)) {
+        if (!this.running.compareAndSet(false, true)) {
             return;
         }
-        store.loadFromCache();
-        if (config.enabled()) {
-            scheduleFetch(0);
-            int interval = config.pollIntervalSeconds();
+        this.store.loadFromCache();
+        if (this.config.enabled()) {
+            this.scheduleFetch(0);
+            int interval = this.config.pollIntervalSeconds();
             if (interval > 0) {
-                scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
                     Thread thread = new Thread(r, "RemoteWhitelist-Refresh");
                     thread.setDaemon(true);
                     return thread;
                 });
-                scheduler.scheduleWithFixedDelay(this::fetchSafe, interval, interval, TimeUnit.SECONDS);
-                LOGGER.info("Remote whitelist scheduled to refresh every {} seconds", interval);
+                this.scheduler.scheduleWithFixedDelay(this::fetchSafe, interval, interval, TimeUnit.SECONDS);
+                RemoteWhitelistManager.LOGGER.info(
+                    "Remote whitelist scheduled to refresh every {} seconds", interval);
             }
         }
     }
 
     /** 停止周期刷新。可安全地多次调用。 */
     public void stop() {
-        if (!running.compareAndSet(true, false)) {
+        if (!this.running.compareAndSet(true, false)) {
             return;
         }
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            scheduler = null;
+        if (this.scheduler != null) {
+            this.scheduler.shutdownNow();
+            this.scheduler = null;
         }
     }
 
     /** 在调用方线程上立即触发一次刷新；供 reload 命令使用。 */
     public void refreshNow() {
-        fetchSafe();
+        this.fetchSafe();
     }
 
     private void scheduleFetch(long delaySeconds) {
@@ -124,78 +125,79 @@ public final class RemoteWhitelistManager {
                 Thread.currentThread().interrupt();
                 return;
             }
-            fetchSafe();
+            RemoteWhitelistManager.this.fetchSafe();
         }, "RemoteWhitelist-Fetch");
         thread.setDaemon(true);
         thread.start();
     }
 
     private void fetchSafe() {
-        if (!config.enabled() || config.url() == null || config.url().isBlank()) {
+        if (!this.config.enabled() || this.config.url() == null || this.config.url().isBlank()) {
             return;
         }
         try {
-            fetch();
+            this.fetch();
         } catch (RuntimeException e) {
-            lastError = e.toString();
-            LOGGER.error("Unexpected error while fetching remote whitelist", e);
+            this.lastError = e.toString();
+            RemoteWhitelistManager.LOGGER.error("Unexpected error while fetching remote whitelist", e);
         }
     }
 
     private void fetch() {
-        lastAttemptEpochMillis.set(System.currentTimeMillis());
+        this.lastAttemptEpochMillis.set(System.currentTimeMillis());
         String body;
         try {
-            body = download(config.url());
+            body = this.download(this.config.url());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            lastSucceeded.set(false);
-            String message = "Failed to fetch whitelist data from " + config.url() + ": " + e;
-            lastError = message;
-            LOGGER.warn(message);
-            degradeOrClear();
+            this.lastSucceeded.set(false);
+            String message = "Failed to fetch whitelist data from " + this.config.url() + ": " + e;
+            this.lastError = message;
+            RemoteWhitelistManager.LOGGER.warn(message);
+            this.degradeOrClear();
             return;
         }
         final List<PlayerIdentity> parsed;
         try {
-            parsed = parseBody(body);
+            parsed = this.parseBody(body);
         } catch (JsonParseException | FormatException e) {
-            lastSucceeded.set(false);
-            String message = "Failed to parse whitelist data from " + config.url() + ": " + e.getMessage();
-            lastError = message;
-            LOGGER.warn(message);
-            degradeOrClear();
+            this.lastSucceeded.set(false);
+            String message = "Failed to parse whitelist data from " + this.config.url() + ": " + e.getMessage();
+            this.lastError = message;
+            RemoteWhitelistManager.LOGGER.warn(message);
+            this.degradeOrClear();
             return;
         }
-        degraded.set(false);
-        store.replaceAll(parsed, true);
-        lastSuccessEpochMillis.set(System.currentTimeMillis());
-        lastSucceeded.set(true);
-        LOGGER.info("Remote whitelist updated: {} entries", parsed.size());
+        this.degraded.set(false);
+        this.store.replaceAll(parsed, true);
+        this.lastSuccessEpochMillis.set(System.currentTimeMillis());
+        this.lastSucceeded.set(true);
+        RemoteWhitelistManager.LOGGER.info("Remote whitelist updated: {} entries", parsed.size());
     }
 
     /** 从磁盘加载上一次成功的结果；没有则清空白名单。 */
     private void degradeOrClear() {
-        boolean hadCache = store.loadFromCache();
+        boolean hadCache = this.store.loadFromCache();
         if (!hadCache) {
-            degraded.set(false);
-            store.replaceAll(List.of(), true);
-            LOGGER.warn("No cached remote whitelist available; whitelist emptied");
+            this.degraded.set(false);
+            this.store.replaceAll(List.of(), true);
+            RemoteWhitelistManager.LOGGER.warn("No cached remote whitelist available; whitelist emptied");
         } else {
-            degraded.set(true);
-            LOGGER.warn("Degraded to the last cached remote whitelist ({} entries)", store.size());
+            this.degraded.set(true);
+            RemoteWhitelistManager.LOGGER.warn(
+                "Degraded to the last cached remote whitelist ({} entries)", this.store.size());
         }
     }
 
     private String download(String url) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(RemoteWhitelistManager.REQUEST_TIMEOUT)
             .header("Accept", "application/json")
             .GET()
             .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = this.http.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             throw new IOException("HTTP " + response.statusCode());
         }
@@ -209,14 +211,14 @@ public final class RemoteWhitelistManager {
         } catch (JsonParseException e) {
             throw e;
         }
-        WhitelistFormat format = WhitelistFormat.compile(config.format());
+        WhitelistFormat format = WhitelistFormat.compile(this.config.format());
         List<WhitelistFormat.Entry> rawEntries = format.collectRaw(data);
         if (format.hasUuidPlaceholder()) {
             // 条目必须已带 uuid；丢弃缺失 uuid 的条目。
             List<PlayerIdentity> out = new ArrayList<>();
             for (WhitelistFormat.Entry entry : rawEntries) {
                 if (entry.uuid() == null) {
-                    LOGGER.warn(
+                    RemoteWhitelistManager.LOGGER.warn(
                         "Dropping {} from remote whitelist: format requires <uuid> but the data did not provide one",
                         entry.name());
                     continue;
@@ -230,12 +232,13 @@ public final class RemoteWhitelistManager {
         for (WhitelistFormat.Entry entry : rawEntries) {
             names.add(entry.name());
         }
-        Map<String, UUID> resolved = resolver.resolve(names);
+        Map<String, UUID> resolved = this.resolver.resolve(names);
         List<PlayerIdentity> out = new ArrayList<>();
         for (String name : names) {
             UUID uuid = resolved.get(name);
             if (uuid == null) {
-                LOGGER.warn("Dropping {} from remote whitelist: no uuid could be resolved", name);
+                RemoteWhitelistManager.LOGGER.warn(
+                    "Dropping {} from remote whitelist: no uuid could be resolved", name);
                 continue;
             }
             out.add(new PlayerIdentity(name, uuid));
@@ -246,12 +249,12 @@ public final class RemoteWhitelistManager {
     /** 供 {@code status} 子命令使用的当前状态快照。 */
     public Status status() {
         return new Status(
-            store.size(),
-            degraded.get(),
-            lastAttemptEpochMillis.get(),
-            lastSuccessEpochMillis.get(),
-            lastSucceeded.get(),
-            lastError == null ? "" : lastError
+            this.store.size(),
+            this.degraded.get(),
+            this.lastAttemptEpochMillis.get(),
+            this.lastSuccessEpochMillis.get(),
+            this.lastSucceeded.get(),
+            this.lastError == null ? "" : this.lastError
         );
     }
 

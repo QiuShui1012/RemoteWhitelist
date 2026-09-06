@@ -59,12 +59,12 @@ public final class WhitelistFormat {
     }
 
     public String source() {
-        return source;
+        return this.source;
     }
 
     /** 模板中是否在任意位置提到了 {@code <uuid>}。 */
     public boolean hasUuidPlaceholder() {
-        return hasUuidPlaceholder;
+        return this.hasUuidPlaceholder;
     }
 
     /**
@@ -82,7 +82,7 @@ public final class WhitelistFormat {
             throw new FormatException("Format is not valid JSON: " + e.getMessage(), e);
         }
         Cursor cursor = new Cursor();
-        Node root = compileNode(parsed, cursor);
+        Node root = WhitelistFormat.compileNode(parsed, cursor);
         if (cursor.names == 0) {
             throw new FormatException("Format must contain at least one <name> placeholder");
         }
@@ -96,7 +96,7 @@ public final class WhitelistFormat {
     public List<Entry> collectRaw(JsonElement data) {
         List<Entry> out = new ArrayList<>();
         RecordContext rootContext = new RecordContext(out);
-        walk(root, data, rootContext);
+        this.walk(this.root, data, rootContext);
         rootContext.flush();
         return out;
     }
@@ -113,13 +113,13 @@ public final class WhitelistFormat {
         }
 
         public String name() {
-            return name;
+            return this.name;
         }
 
         /** 当格式未要求 uuid 或数据未提供 uuid 时为 null。 */
         @Nullable
         public UUID uuid() {
-            return uuid;
+            return this.uuid;
         }
     }
 
@@ -133,7 +133,7 @@ public final class WhitelistFormat {
             }
             for (JsonElement element : data.getAsJsonArray()) {
                 RecordContext elementContext = new RecordContext(context.out);
-                walk(arrayNode.element, element, elementContext);
+                this.walk(arrayNode.element, element, elementContext);
                 elementContext.flush();
             }
         } else if (node instanceof ObjectNode objectNode) {
@@ -142,7 +142,7 @@ public final class WhitelistFormat {
             }
             JsonObject dataObject = data.getAsJsonObject();
             for (Node child : objectNode.children) {
-                walk(child, dataObject.get(child.key), context);
+                this.walk(child, dataObject.get(child.key), context);
             }
         } else if (node instanceof PlaceholderNode placeholder) {
             if (!data.isJsonPrimitive() || !data.getAsJsonPrimitive().isString()) {
@@ -172,23 +172,23 @@ public final class WhitelistFormat {
             if (name == null || name.isBlank()) {
                 return;
             }
-            flush();
-            pendingName = name;
+            this.flush();
+            this.pendingName = name;
         }
 
         void addUuid(String raw) {
-            UUID uuid = tryParseUuid(raw);
+            UUID uuid = WhitelistFormat.tryParseUuid(raw);
             if (uuid != null) {
-                pendingUuid = uuid;
+                this.pendingUuid = uuid;
             }
         }
 
         void flush() {
-            if (pendingName != null) {
-                out.add(new Entry(pendingName, pendingUuid));
+            if (this.pendingName != null) {
+                this.out.add(new Entry(this.pendingName, this.pendingUuid));
             }
-            pendingName = null;
-            pendingUuid = null;
+            this.pendingName = null;
+            this.pendingUuid = null;
         }
     }
 
@@ -226,14 +226,14 @@ public final class WhitelistFormat {
                     + templateArray.size());
             }
             ArrayNode array = new ArrayNode();
-            array.element = compileNode(templateArray.get(0), cursor);
+            array.element = WhitelistFormat.compileNode(templateArray.get(0), cursor);
             return array;
         }
         if (template.isJsonObject()) {
             ObjectNode object = new ObjectNode();
             JsonObject templateObject = template.getAsJsonObject();
             for (String key : templateObject.keySet()) {
-                Node child = compileNode(templateObject.get(key), cursor);
+                Node child = WhitelistFormat.compileNode(templateObject.get(key), cursor);
                 child.key = key;
                 object.children.add(child);
             }
@@ -241,11 +241,11 @@ public final class WhitelistFormat {
         }
         if (template.isJsonPrimitive() && template.getAsJsonPrimitive().isString()) {
             String value = template.getAsString();
-            if (NAME_PLACEHOLDER.equals(value)) {
+            if (WhitelistFormat.NAME_PLACEHOLDER.equals(value)) {
                 cursor.names++;
                 return new PlaceholderNode(true);
             }
-            if (UUID_PLACEHOLDER.equals(value)) {
+            if (WhitelistFormat.UUID_PLACEHOLDER.equals(value)) {
                 cursor.uuids++;
                 return new PlaceholderNode(false);
             }

@@ -31,11 +31,11 @@ public abstract class PlayerListMixin {
         com.mojang.authlib.GameProfile player, CallbackInfoReturnable<Boolean> cir) {
     //#endif
         //#if MC >= 26_01_02
-        //$$ if (isUsingWhitelist() && RemoteWhitelist.isRemoteWhitelisted(player.id())) {
+        //$$ if (this.isUsingWhitelist() && RemoteWhitelist.isRemoteWhitelisted(player.id())) {
         //$$     cir.setReturnValue(true);
         //$$ }
         //#else
-        if (isUsingWhitelist() && RemoteWhitelist.isRemoteWhitelisted(player.getId())) {
+        if (this.isUsingWhitelist() && RemoteWhitelist.isRemoteWhitelisted(player.getId())) {
             cir.setReturnValue(true);
         }
         //#endif
