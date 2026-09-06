@@ -1,9 +1,6 @@
 {
   "versions": [
     "1.21.1-neoforge",
-    "1.21.4-neoforge",
-    "1.21.8-neoforge",
-    "26.1-neoforge",
     "26.2-neoforge"
   ]
 }
