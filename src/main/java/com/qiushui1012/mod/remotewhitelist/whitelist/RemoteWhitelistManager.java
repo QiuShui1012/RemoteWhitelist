@@ -54,7 +54,7 @@ public final class RemoteWhitelistManager {
 
     private final ConfigAccess config;
     private final RemoteWhitelistStore store;
-    private final MojangUuidResolver resolver;
+    private final UuidLookup resolver;
     private final HttpClient http;
     private final AtomicBoolean running = new AtomicBoolean();
     @Nullable
@@ -66,7 +66,7 @@ public final class RemoteWhitelistManager {
     @Nullable
     private volatile String lastError;
 
-    public RemoteWhitelistManager(ConfigAccess config, RemoteWhitelistStore store, MojangUuidResolver resolver) {
+    public RemoteWhitelistManager(ConfigAccess config, RemoteWhitelistStore store, UuidLookup resolver) {
         this.config = config;
         this.store = store;
         this.resolver = resolver;
@@ -236,8 +236,7 @@ public final class RemoteWhitelistManager {
         for (String name : names) {
             UUID uuid = resolved.get(name);
             if (uuid == null) {
-                resolver.markAbsent(name);
-                LOGGER.warn("Dropping {} from remote whitelist: no uuid could be resolved from Mojang", name);
+                LOGGER.warn("Dropping {} from remote whitelist: no uuid could be resolved", name);
                 continue;
             }
             out.add(new PlayerIdentity(name, uuid));

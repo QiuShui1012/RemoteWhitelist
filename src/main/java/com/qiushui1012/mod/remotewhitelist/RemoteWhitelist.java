@@ -8,12 +8,13 @@ import javax.annotation.Nullable;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import com.qiushui1012.mod.remotewhitelist.whitelist.MojangUuidResolver;
+import com.qiushui1012.mod.remotewhitelist.whitelist.AuthlibUuidLookup;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistManager;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistStore;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
@@ -55,7 +56,7 @@ public final class RemoteWhitelist {
 
     @SubscribeEvent
     public void onServerStarted(ServerStartedEvent event) {
-        startManager();
+        startManager(event.getServer());
     }
 
     @SubscribeEvent
@@ -129,14 +130,14 @@ public final class RemoteWhitelist {
         return 1;
     }
 
-    private synchronized void startManager() {
+    private synchronized void startManager(MinecraftServer server) {
         if (manager != null) {
             return;
         }
         Config.RemoteWhitelistConfig config = Config.snapshot();
         Path cacheFile = Config.cacheFile();
         RemoteWhitelistManager.ConfigAccess access = configAccess(config, cacheFile);
-        manager = new RemoteWhitelistManager(access, new RemoteWhitelistStore(cacheFile), new MojangUuidResolver());
+        manager = new RemoteWhitelistManager(access, new RemoteWhitelistStore(cacheFile), new AuthlibUuidLookup(server));
         manager.start();
     }
 
