@@ -112,9 +112,12 @@ public final class RemoteWhitelistManager {
         }
     }
 
-    /** 在调用方线程上立即触发一次刷新；供 reload 命令使用。 */
+    /** 在后台线程上触发一次刷新，不阻塞调用方线程；供 reload 命令使用。 */
     public void refreshNow() {
-        this.fetchSafe();
+        Thread thread = new Thread(() -> RemoteWhitelistManager.this.fetchSafe(),
+            "RemoteWhitelist-Reload");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void scheduleFetch(long delaySeconds) {
