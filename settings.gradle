@@ -71,11 +71,7 @@ for (String version : versions) {
     include(":$version")
     ProjectDescriptor proj = project(":$version")
     proj.setProjectDir(file("versions/$version"))
-    if (version.startsWith("1.")) {
-        proj.setBuildFileName("../remap.gradle")
-    } else {
-        proj.setBuildFileName("../no-remap.gradle")
-    }
+    proj.setBuildFileName("../build.gradle")
 }
 
 rootProject.name = "RemoteWhitelist"

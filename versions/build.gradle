@@ -1,12 +1,13 @@
 plugins {
     id 'java'
-    id 'io.freefair.lombok' version '8.7.1'
+    id 'io.freefair.lombok' version '9.2.0'
 }
 
 final int mcVersion = project.mcVersion
 final String modPlatform = project.modPlatform
+final boolean unobfuscated = mcVersion >= 26_00_00
 
-apply plugin: "dev.architectury.loom"
+apply plugin: unobfuscated ? 'dev.architectury.loom-no-remap' : 'dev.architectury.loom'
 apply plugin: "com.replaymod.preprocess"
 
 preprocess {
@@ -41,15 +42,9 @@ repositories {
 }
 
 dependencies {
-    // Development environment
     minecraft "com.mojang:minecraft:${project.property("dependencies.minecraft_version")}"
-    mappings loom.officialMojangMappings()
-
-    switch (modPlatform) {
-        case "neoforge":
-            neoForge "net.neoforged:neoforge:${project.property("dependencies.neoforge_version")}"
-            break
-    }
+    if (!unobfuscated) mappings loom.officialMojangMappings()
+    neoForge "net.neoforged:neoforge:${project.property("dependencies.neoforge_version")}"
 }
 
 loom {
@@ -88,7 +83,7 @@ base {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(unobfuscated ? 25 : 21)
     }
 
     withSourcesJar()
@@ -188,4 +183,4 @@ tasks.register("cleanRunServer", DefaultTask.class) {
     }
 }
 
-lombok.version = "1.18.34"
+lombok.version = "1.18.44"
