@@ -33,7 +33,14 @@ public final class AuthlibUuidLookup implements UuidLookup {
     @Override
     public Map<String, UUID> resolve(List<String> names) {
         Map<String, UUID> result = new LinkedHashMap<>();
+        int total = names.size();
+        int done = 0;
         for (String name : names) {
+            done++;
+            if (done == total || (done % 10 == 0 && done < total)) {
+                AuthlibUuidLookup.LOGGER.info(
+                    "Resolving player names against the profile services: {}/{}", done, total);
+            }
             if (this.absent.containsKey(name)) {
                 continue;
             }
