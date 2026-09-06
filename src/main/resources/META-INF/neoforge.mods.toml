@@ -47,3 +47,7 @@ mandatory = true
 versionRange = "${minecraft_dependency}"
 ordering = "NONE"
 side = "BOTH"
+
+# Mixin configuration(s) used by this mod
+[[mixins]]
+config="${mod_id}.mixins.json"
