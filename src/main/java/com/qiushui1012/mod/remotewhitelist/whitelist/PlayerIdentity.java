@@ -4,11 +4,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A single player entry of the remote whitelist.
+ * 远程白名单中的单个玩家条目。
  *
- * <p>The identity is keyed by the {@linkplain #uuid() uuid} for matching against the
- * vanilla whitelist, mirroring how the game stores whitelist entries. The name is kept
- * as a human-readable side channel and as the fallback while a uuid is still missing.
+ * <p>与游戏内白名单条目的存储方式一致，该身份以 {@linkplain #uuid() uuid} 为键参与
+ * 匹配。名字仅作为可读的辅助信息，以及在 uuid 尚缺失时的兜底。</p>
  */
 public final class PlayerIdentity {
     private final String name;
@@ -23,7 +22,7 @@ public final class PlayerIdentity {
         return name;
     }
 
-    /** May be null when the format has no {@code <uuid>} and resolution is still pending. */
+    /** 当格式中不含 {@code <uuid>} 且尚未解析完成时可能为 null。 */
     public UUID uuid() {
         return uuid;
     }

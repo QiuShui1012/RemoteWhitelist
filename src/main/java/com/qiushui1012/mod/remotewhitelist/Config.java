@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** Server-side configuration of the remote whitelist. */
+/** 远程白名单的服务端配置。 */
 public final class Config {
 
     public static final String DEFAULT_FORMAT = "[{\"name\":\"<name>\",\"uuid\":\"<uuid>\"}]";
@@ -14,33 +14,30 @@ public final class Config {
 
     public static final ModConfigSpec.BooleanValue ENABLED = BUILDER
         .comment(
-            "Whether the remote whitelist is active. When false the mod does nothing and the",
-            "vanilla whitelist behaviour is left untouched.")
+            "远程白名单是否启用。为 false 时本模组什么都不做，",
+            "原版白名单行为不被改动。")
         .define("enabled", true);
 
     public static final ModConfigSpec.ConfigValue<String> URL = BUILDER
         .comment(
-            "URL that serves the whitelist data as JSON. Leave empty to disable remote",
-            "whitelisting.",
-            "Example: https://example.com/whitelist.json")
+            "提供白名单 JSON 数据的 URL。留空则禁用远程白名单。",
+            "示例：https://example.com/whitelist.json")
         .define("url", "");
 
     public static final ModConfigSpec.ConfigValue<String> FORMAT = BUILDER
         .comment(
-            "Format template describing how to read the data served by the url.",
-            "The template is a JSON document containing placeholders. Arrays in the",
-            "template are walked element by element; <name> and <uuid> mark where the",
-            "player name / uuid come from.",
-            "Default (vanilla-style list): [{\"name\":\"<name>\",\"uuid\":\"<uuid>\"}]",
-            "Names only: {\"minecraft_ids\":[\"<name>\"]}",
-            "When the format contains no <uuid>, the mod resolves every <name> against",
-            "Mojang's session API.")
+            "描述如何读取 url 所提供数据的格式模板。",
+            "模板是一个含占位符的 JSON 文档。模板中的数组按元素逐个套用；",
+            "<name> 与 <uuid> 标明玩家名字 / uuid 的出处。",
+            "默认（原版风格列表）：[{\"name\":\"<name>\",\"uuid\":\"<uuid>\"}]",
+            "仅名字：{\"minecraft_ids\":[\"<name>\"]}",
+            "当格式中不含 <uuid> 时，模组会通过服务端的资料库服务解析每个 <name>。")
         .define("format", DEFAULT_FORMAT);
 
     public static final ModConfigSpec.IntValue POLL_INTERVAL_SECONDS = BUILDER
         .comment(
-            "Refresh the remote whitelist every this many seconds. 0 disables periodic",
-            "refreshing (fetch happens on server start and via the reload command).")
+            "每隔这么多秒刷新一次远程白名单。0 表示不做周期刷新",
+            "（在服务端启动时及通过 reload 命令拉取）。")
         .defineInRange("pollIntervalSeconds", 0, 0, 86_400);
 
     private static final ModConfigSpec SPEC = BUILDER.build();
@@ -52,12 +49,12 @@ public final class Config {
         return SPEC;
     }
 
-    /** Config directory-relative cache file for the last successful whitelist. */
+    /** 相对配置目录的缓存文件，保存最近一次成功的白名单。 */
     public static Path cacheFile() {
         return FMLPaths.CONFIGDIR.get().resolve("remotewhitelist-cache.json");
     }
 
-    /** Live values copied for use by the manager. */
+    /** 复制出来给 manager 使用的实时值。 */
     public static RemoteWhitelistConfig snapshot() {
         return new RemoteWhitelistConfig(
             ENABLED.get(),
@@ -66,7 +63,7 @@ public final class Config {
             POLL_INTERVAL_SECONDS.get());
     }
 
-    /** Immutable snapshot of the config values relevant to the whitelist manager. */
+    /** 与白名单 manager 相关的配置值的不可变快照。 */
     public record RemoteWhitelistConfig(boolean enabled, String url, String format, int pollIntervalSeconds) {
     }
 }

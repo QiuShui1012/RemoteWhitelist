@@ -25,8 +25,8 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 /**
- * RemoteWhitelist keeps the server's whitelist synchronised with a JSON document
- * served over HTTP (see the {@code remotewhitelist-server.toml} config).
+ * RemoteWhitelist 通过 HTTP 提供的一份 JSON 文档来同步服务器的白名单（配置见
+ * {@code remotewhitelist-server.toml}）。
  */
 @Mod(RemoteWhitelist.MOD_ID)
 public final class RemoteWhitelist {
@@ -41,9 +41,8 @@ public final class RemoteWhitelist {
     }
 
     /**
-     * Whether the given uuid is on the currently loaded remote whitelist. Returns
-     * {@code false} when the remote whitelist is empty so that only the vanilla list
-     * decides, and when the uuid is unknown.
+     * 给定的 uuid 是否在当前的远程白名单上。当远程白名单为空（此时只有原版白名单
+     * 生效）或 uuid 未知时返回 {@code false}。
      */
     public static boolean isRemoteWhitelisted(UUID uuid) {
         RemoteWhitelistManager current = manager;

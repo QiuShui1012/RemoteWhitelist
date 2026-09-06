@@ -125,6 +125,10 @@ tasks.named('sourcesJar').configure {
     dependsOn delombok
 }
 
+tasks.withType(JavaCompile).configureEach { JavaCompile task ->
+    task.options.encoding = "UTF-8"
+}
+
 tasks.named("runClient").configure {
     dependsOn tasks.named("build")
 }

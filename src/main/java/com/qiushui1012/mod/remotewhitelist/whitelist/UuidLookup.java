@@ -5,16 +5,14 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Resolves player names to uuids. Implementations back onto the vanilla server's
- * authlib services (profile cache / profile repository) instead of issuing their
- * own requests to Mojang.
+ * 把玩家名字解析为 uuid。实现基于原版服务端的 authlib 服务（profile cache /
+ * profile repository），而不是自行向 Mojang 发起请求。
  */
 public interface UuidLookup {
 
     /**
-     * Resolves the given names. The returned map contains an entry for every name
-     * that could be resolved; names that are unknown (or that could not be looked
-     * up) are absent from the map.
+     * 解析给定的名字。返回的 map 为每个成功解析的名字包含一个条目；未知（或无法
+     * 查询）的名字不出现在 map 中。
      */
     Map<String, UUID> resolve(List<String> names);
 }

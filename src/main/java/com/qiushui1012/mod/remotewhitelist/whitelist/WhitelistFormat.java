@@ -15,38 +15,32 @@ import com.google.gson.JsonSyntaxException;
 import com.qiushui1012.mod.remotewhitelist.util.Uuids;
 
 /**
- * Compiles the user-supplied whitelist "format" template into a walker that extracts
- * player identities from fetched JSON data.
+ * 把用户配置的“格式”模板编译成一个遍历器，用于从拉取到的 JSON 数据中提取玩家身份。
  *
- * <p>The template is itself a JSON document (default:
- * {@code [{"name":"<name>","uuid":"<uuid>"}]}). Walking rules:</p>
+ * <p>模板本身也是一个 JSON 文档（默认：
+ * {@code [{"name":"<name>","uuid":"<uuid>"}]}）。遍历规则：</p>
  * <ul>
- *     <li>An <em>array</em> node walks the array at the same location in the data and
- *     starts a new record context for every element, applying the element template to
- *     it.</li>
- *     <li>An <em>object</em> node navigates: each template key is looked up in the
- *     current data object and the child template is applied to that value.</li>
- *     <li>A string node equal to {@code "<name>"} stores the current data string as the
- *     record's player name.</li>
- *     <li>A string node equal to {@code "<uuid>"} stores the current data string as the
- *     record's uuid.</li>
+ *     <li><em>数组</em>节点遍历数据中对应位置的数组，为每个元素开启一个新的记录
+ *     上下文，并把元素模板套用到该元素上。</li>
+ *     <li><em>对象</em>节点负责导航：模板中的每个键都在当前数据对象里查找，再把
+ *     子模板套用到对应的值上。</li>
+ *     <li>字符串节点等于 {@code "<name>"} 时，把当前数据字符串存为记录中的玩家名。</li>
+ *     <li>字符串节点等于 {@code "<uuid>"} 时，把当前数据字符串存为记录中的 uuid。</li>
  * </ul>
  *
- * <p>Every name/uuid placeholder found inside one array element (or at the document
- * root when no array wraps the template) belongs to one record. A record is flushed
- * whenever its context ends or a second name is encountered. Uuids that cannot be
- * parsed are dropped from the record; the caller decides what to do with records that
- * still lack a uuid.</p>
+ * <p>同一个数组元素（若模板顶层没有数组包裹则为文档根）内出现的每个 name/uuid
+ * 占位符都属于同一条记录。每当记录上下文结束或再次遇到 name 时，该记录被输出。
+ * 无法解析的 uuid 会从记录中丢弃；是否保留仍缺 uuid 的记录由调用方决定。</p>
  *
- * <p>Examples:</p>
+ * <p>示例：</p>
  * <pre>
  * format  [{"name":"<name>","uuid":"<uuid>"}]
  * data    [{"name":"Alice","uuid":"3c8c..."}]
- * result  one record per root list element with both fields
+ * result  根列表每个元素对应一条含两个字段的记录
  *
  * format  {"minecraft_ids":["<name>"]}
  * data    {"minecraft_ids":["Alice","Bob"]}
- * result  records "Alice" and "Bob" without uuid (resolved later against Mojang)
+ * result  得到 "Alice" 和 "Bob" 两条无 uuid 的记录（之后向 Mojang 解析）
  * </pre>
  */
 public final class WhitelistFormat {
@@ -68,17 +62,16 @@ public final class WhitelistFormat {
         return source;
     }
 
-    /** Whether the template mentions {@code <uuid>} anywhere. */
+    /** 模板中是否在任意位置提到了 {@code <uuid>}。 */
     public boolean hasUuidPlaceholder() {
         return hasUuidPlaceholder;
     }
 
     /**
-     * Compiles a format template. The template must be valid JSON and contain at least
-     * one {@code <name>} placeholder; placeholders may only be the whole content of a
-     * string value.
+     * 编译格式模板。模板必须是合法 JSON，并且至少包含一个 {@code <name>} 占位符；
+     * 占位符只能作为字符串值的全部内容出现。
      *
-     * @throws FormatException when the template is not usable
+     * @throws FormatException 当模板不可用时
      */
     public static WhitelistFormat compile(String template) throws FormatException {
         Objects.requireNonNull(template, "template");
@@ -97,9 +90,8 @@ public final class WhitelistFormat {
     }
 
     /**
-     * Walks {@code data} following this template and extracts the player records as raw
-     * entries (a name and an optional uuid). Records whose name placeholder did not
-     * resolve to a non-empty string are skipped.
+     * 按模板遍历 {@code data}，把提取到的玩家记录作为原始条目（名字与可选 uuid）
+     * 返回。name 占位符未解析出非空字符串的记录会被跳过。
      */
     public List<Entry> collectRaw(JsonElement data) {
         List<Entry> out = new ArrayList<>();
@@ -109,7 +101,7 @@ public final class WhitelistFormat {
         return out;
     }
 
-    /** A raw record extracted from the data: a name plus the uuid the data provided. */
+    /** 从数据中提取出的原始记录：一个名字，外加数据里提供的 uuid。 */
     public static final class Entry {
         private final String name;
         @Nullable
@@ -124,7 +116,7 @@ public final class WhitelistFormat {
             return name;
         }
 
-        /** Null when the format did not request a uuid or the data did not provide one. */
+        /** 当格式未要求 uuid 或数据未提供 uuid 时为 null。 */
         @Nullable
         public UUID uuid() {
             return uuid;
@@ -204,7 +196,7 @@ public final class WhitelistFormat {
         return Uuids.tryParse(raw);
     }
 
-    // ----- template node model -------------------------------------------------
+    // ----- 模板节点模型 -------------------------------------------------
 
     private abstract static class Node {
         String key;
@@ -268,7 +260,7 @@ public final class WhitelistFormat {
         int uuids;
     }
 
-    /** Thrown when a format template cannot be compiled. */
+    /** 格式模板无法编译时抛出。 */
     public static final class FormatException extends Exception {
         public FormatException(String message) {
             super(message);

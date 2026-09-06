@@ -1,9 +1,9 @@
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,12 +13,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * {@link UuidLookup} backed by the vanilla server's authlib services.
+ * 由原版服务端 authlib 服务支撑的 {@link UuidLookup}。
  *
- * <p>On 1.21.x the server's {@code GameProfileCache} resolves unknown names through
- * the game profile repository on the background executor; on 26.x the repository is
- * queried directly. Both reuse the server's own caches instead of issuing separate
- * HTTP requests to Mojang.</p>
+ * <p>1.21.x 上服务端的 {@code GameProfileCache} 会在后台执行器里通过游戏资料库解析
+ * 未知名字；26.x 上则直接查询资料库。两者都复用服务端自身的缓存，而不是单独向
+ * Mojang 发起 HTTP 请求。</p>
  */
 public final class AuthlibUuidLookup implements UuidLookup {
 
@@ -38,11 +37,7 @@ public final class AuthlibUuidLookup implements UuidLookup {
             if (absent.containsKey(name)) {
                 continue;
             }
-            //#if MC >= 26_01_02
-            //$$ Optional<UUID> uuid = lookupOn26(name);
-            //#else
-            Optional<UUID> uuid = lookupOn121(name);
-            //#endif
+            Optional<UUID> uuid = this.lookup(name);
             if (uuid.isPresent()) {
                 result.put(name, uuid.get());
             } else {
@@ -53,37 +48,35 @@ public final class AuthlibUuidLookup implements UuidLookup {
         return result;
     }
 
-    //#if MC >= 26_01_02
-    //$$ private Optional<UUID> lookupOn26(String name) {
-    //$$     // The profile repository answers synchronously on the calling thread.
-    //$$     List<UUID> found = new ArrayList<>();
-    //$$     com.mojang.authlib.GameProfileRepository repository = server.services().profileRepository();
-    //$$     try {
-    //$$         repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
-    //$$             new com.mojang.authlib.ProfileLookupCallback() {
-    //$$                 @Override
-    //$$                 public void onProfileLookupSucceeded(String profileName, UUID profileId) {
-    //$$                     found.add(profileId);
-    //$$                 }
-    //$$
-    //$$                 @Override
-    //$$                 public void onProfileLookupFailed(String profileName, Exception exception) {
-    //$$                     LOGGER.warn("Profile lookup failed for player '{}': {}", profileName, exception.toString());
-    //$$                 }
-    //$$             });
-    //$$     } catch (RuntimeException e) {
-    //$$         LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
-    //$$     }
-    //$$     return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
-    //$$ }
-    //#else
-    private Optional<UUID> lookupOn121(String name) {
+    private Optional<UUID> lookup(String name) {
+        //#if MC >= 26_01_02
+        //$$ // 资料库会在调用线程上同步应答。
+        //$$ java.util.List<UUID> found = new java.util.ArrayList<>();
+        //$$ com.mojang.authlib.GameProfileRepository repository = server.services().profileRepository();
+        //$$ try {
+        //$$     repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
+        //$$         new com.mojang.authlib.ProfileLookupCallback() {
+        //$$             @Override
+        //$$             public void onProfileLookupSucceeded(String profileName, UUID profileId) {
+        //$$                 found.add(profileId);
+        //$$             }
+        //$$
+        //$$             @Override
+        //$$             public void onProfileLookupFailed(String profileName, Exception exception) {
+        //$$                 LOGGER.warn("Profile lookup failed for player '{}': {}", profileName, exception.toString());
+        //$$             }
+        //$$         });
+        //$$ } catch (RuntimeException e) {
+        //$$     LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+        //$$ }
+        //$$ return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
+        //#else
         try {
-            return server.getProfileCache().getAsync(name).join().map(com.mojang.authlib.GameProfile::getId);
+            return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join().map(com.mojang.authlib.GameProfile::getId);
         } catch (RuntimeException e) {
             LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
             return Optional.empty();
         }
+        //#endif
     }
-    //#endif
 }

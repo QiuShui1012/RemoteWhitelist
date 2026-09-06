@@ -26,19 +26,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Fetches the whitelist data from the configured url, parses it with the configured
- * format and keeps the {@link RemoteWhitelistStore} up to date.
+ * 从配置的 url 拉取白名单数据，用配置的格式解析它，并让
+ * {@link RemoteWhitelistStore} 保持最新。
  *
- * <p>Behaviour on failure: when a fetch or parse fails and a previously successful
- * result exists on disk it is loaded as a fallback (a warning is logged); when no
- * cached data exists the remote whitelist is emptied. A failed refresh never throws.
+ * <p>失败时的行为：当拉取或解析失败且磁盘上存在先前成功的结果时，把它作为兜底加载
+ * （记录警告日志）；没有任何缓存数据时，远程白名单被置空。失败的刷新从不抛异常。
  */
 public final class RemoteWhitelistManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RemoteWhitelistManager.class);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
-    /** Injected configuration accessors so this class stays free of MC classes. */
+    /** 注入的配置访问器，使本类不依赖 MC 类。 */
     public interface ConfigAccess {
         boolean enabled();
 
@@ -80,7 +79,7 @@ public final class RemoteWhitelistManager {
         return store;
     }
 
-    /** Loads the disk cache and starts the initial fetch on a worker thread. */
+    /** 加载磁盘缓存并在工作线程上启动首次拉取。 */
     public void start() {
         if (!running.compareAndSet(false, true)) {
             return;
@@ -101,7 +100,7 @@ public final class RemoteWhitelistManager {
         }
     }
 
-    /** Stops periodic refreshes. Safe to call multiple times. */
+    /** 停止周期刷新。可安全地多次调用。 */
     public void stop() {
         if (!running.compareAndSet(true, false)) {
             return;
@@ -112,7 +111,7 @@ public final class RemoteWhitelistManager {
         }
     }
 
-    /** Triggers an immediate refresh on the caller's thread; used by the reload command. */
+    /** 在调用方线程上立即触发一次刷新；供 reload 命令使用。 */
     public void refreshNow() {
         fetchSafe();
     }
@@ -177,7 +176,7 @@ public final class RemoteWhitelistManager {
         LOGGER.info("Remote whitelist updated: {} entries", parsed.size());
     }
 
-    /** Loads the previous successful result from disk, or clears the whitelist. */
+    /** 从磁盘加载上一次成功的结果；没有则清空白名单。 */
     private void degradeOrClear() {
         boolean hadCache = store.loadFromCache();
         if (!hadCache) {
@@ -213,7 +212,7 @@ public final class RemoteWhitelistManager {
         WhitelistFormat format = WhitelistFormat.compile(config.format());
         List<WhitelistFormat.Entry> rawEntries = format.collectRaw(data);
         if (format.hasUuidPlaceholder()) {
-            // Entries must already carry a uuid; drop those without one.
+            // 条目必须已带 uuid；丢弃缺失 uuid 的条目。
             List<PlayerIdentity> out = new ArrayList<>();
             for (WhitelistFormat.Entry entry : rawEntries) {
                 if (entry.uuid() == null) {
@@ -226,7 +225,7 @@ public final class RemoteWhitelistManager {
             }
             return out;
         }
-        // No <uuid> in the format: resolve each name against Mojang; drop unresolved ones.
+        // 格式中无 <uuid>：逐个名字解析 uuid，丢弃无法解析的。
         List<String> names = new ArrayList<>();
         for (WhitelistFormat.Entry entry : rawEntries) {
             names.add(entry.name());
@@ -244,7 +243,7 @@ public final class RemoteWhitelistManager {
         return out;
     }
 
-    /** Current status snapshot for the {@code status} sub-command. */
+    /** 供 {@code status} 子命令使用的当前状态快照。 */
     public Status status() {
         return new Status(
             store.size(),

@@ -25,11 +25,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * In-memory holder of the remote whitelist plus its on-disk cache.
+ * 远程白名单的内存持有者，外加其磁盘缓存。
  *
- * <p>The disk cache keeps the last successfully fetched whitelist so that a later
- * fetch failure can degrade to it instead of emptying the whitelist. The store is
- * internally synchronized so readers always observe a consistent snapshot.
+ * <p>磁盘缓存保存最近一次成功拉取到的白名单，这样之后某次拉取失败时可以降级到它
+ * 而不是清空白名单。该存储内部做了同步，读取方总能观察到一致的快照。</p>
  */
 public final class RemoteWhitelistStore {
 
@@ -37,9 +36,9 @@ public final class RemoteWhitelistStore {
 
     private final Path cacheFile;
 
-    /** Uuid -> identity for players currently on the remote whitelist. */
+    /** uuid -> 当前远程白名单上的玩家身份。 */
     private volatile Map<UUID, PlayerIdentity> byUuid = Map.of();
-    /** Lower-case name -> identity for players whose uuid is still unknown. */
+    /** 小写名字 -> uuid 仍未知的玩家身份。 */
     private volatile Map<String, PlayerIdentity> byName = Map.of();
     private volatile long lastSuccessEpochMillis;
     private volatile boolean loadedFromCache;
@@ -48,22 +47,22 @@ public final class RemoteWhitelistStore {
         this.cacheFile = cacheFile;
     }
 
-    /** Snapshot of the current remote whitelist. Empty when the whitelist is not set. */
+    /** 当前远程白名单的快照。白名单未设置时为空。 */
     public Collection<PlayerIdentity> snapshot() {
         return Collections.unmodifiableCollection(byUuid.values());
     }
 
-    /** Whether the given uuid is on the remote whitelist. */
+    /** 给定的 uuid 是否在远程白名单上。 */
     public boolean contains(UUID uuid) {
         return byUuid.containsKey(uuid);
     }
 
-    /** Whether the given lower-case name is on the remote whitelist. */
+    /** 给定的小写名字是否在远程白名单上。 */
     public boolean containsName(String name) {
         return byName.containsKey(name.toLowerCase(java.util.Locale.ROOT));
     }
 
-    /** Whether the given player name (any case) is on the remote whitelist. */
+    /** 给定的玩家名（任意大小写）是否在远程白名单上。 */
     public boolean containsPlayerName(String name) {
         if (containsName(name)) {
             return true;
@@ -77,7 +76,7 @@ public final class RemoteWhitelistStore {
         return false;
     }
 
-    /** Size of the remote whitelist (uuid-resolved entries plus unresolved names). */
+    /** 远程白名单的大小（含已解析 uuid 的条目与尚未解析的名字）。 */
     public int size() {
         return byUuid.size() + byName.size();
     }
@@ -91,9 +90,8 @@ public final class RemoteWhitelistStore {
     }
 
     /**
-     * Replaces the whole whitelist with the given entries. The optional {@code cacheNow}
-     * flag persists the new state to disk; pass {@code false} when installing a degraded
-     * cache read (the file already holds that state).
+     * 用给定条目整体替换白名单。可选的 {@code cacheNow} 标志把新状态持久化到磁盘；
+     * 当安装的是降级缓存读取（文件里已经是该状态）时传 {@code false}。
      */
     public synchronized void replaceAll(Collection<PlayerIdentity> entries, boolean cacheNow) {
         Map<UUID, PlayerIdentity> uuidMap = new LinkedHashMap<>();
@@ -114,8 +112,8 @@ public final class RemoteWhitelistStore {
     }
 
     /**
-     * Loads the disk cache if present. Returns {@code true} when a previous successful
-     * fetch existed on disk, {@code false} otherwise. Never throws.
+     * 加载磁盘缓存（若存在）。磁盘上有先前成功拉取的结果时返回 {@code true}，否则
+     * 返回 {@code false}。该方法从不抛异常。
      */
     public synchronized boolean loadFromCache() {
         if (cacheFile == null || !Files.isRegularFile(cacheFile)) {

@@ -4,15 +4,14 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-/** UUID parsing helpers for the lenient forms found in JSON APIs. */
+/** JSON 接口里常见的宽松 UUID 解析工具。 */
 public final class Uuids {
     private Uuids() {
     }
 
     /**
-     * Parses a uuid in either canonical (8-4-4-4-12) or compact (32 hex digits, as
-     * returned by Mojang's name-to-uuid API) form. Returns {@code null} for anything
-     * that is not a valid uuid.
+     * 解析 UUID，支持标准（8-4-4-4-12）与紧凑（32 位十六进制，Mojang 名字转 UUID
+     * 接口的返回形式）两种写法。不是合法 UUID 时返回 {@code null}。
      */
     @Nullable
     public static UUID tryParse(@Nullable String raw) {
