@@ -35,9 +35,11 @@ public abstract class PlayerListMixin {
             this.isUsingWhitelist()
             && RemoteWhitelist.isRemoteWhitelisted(
                 //#if MC >= 26_01_02
-                //$$ player.id()
+                //$$ player.id(),
+                //$$ player.name()
                 //#else
-                player.getId()
+                player.getId(),
+                player.getName()
                 //#endif
             )
         ) {

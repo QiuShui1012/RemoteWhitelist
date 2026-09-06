@@ -40,16 +40,18 @@ public final class RemoteWhitelist {
     }
 
     /**
-     * 给定的 uuid 是否在当前的远程白名单上。当远程白名单为空（此时只有原版白名单
-     * 生效）或 uuid 未知时返回 {@code false}。
+     * 给定的玩家（uuid 与登录名）是否在当前的远程白名单上。匹配参考原版
+     * {@code UserWhiteList}：以 uuid 为主键；uuid 不命中时（离线服上登录 uuid 是按
+     * 离线算法生成的，而远程“仅名字”条目存的是正版 uuid）回退按登录名比对条目名。
+     * 远程白名单为空（此时只有原版白名单生效）时返回 {@code false}。
      */
-    public static boolean isRemoteWhitelisted(UUID uuid) {
+    public static boolean isRemoteWhitelisted(UUID uuid, String name) {
         RemoteWhitelistManager current = RemoteWhitelist.manager;
         if (current == null) {
             return false;
         }
         RemoteWhitelistStore store = current.store();
-        return store.size() > 0 && store.contains(uuid);
+        return store.size() > 0 && (store.contains(uuid) || store.containsPlayerName(name));
     }
 
     @SubscribeEvent
