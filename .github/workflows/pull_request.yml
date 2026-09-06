@@ -1,0 +1,70 @@
+name: Pull Request Check
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+      - dev/**
+    paths:
+      - .github/workflows/**
+      - gradle/**
+      - gradle.properties
+      - gradlew
+      - gradlew.bat
+      - settings.gradle
+      - settings.json
+      - build.gradle
+      - src/**
+      - versions/**
+      - style.xml
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  setup:
+    name: Setup Environment
+    uses: ./.github/workflows/setup.yml
+
+  build:
+    name: Build All Artifacts
+    needs: setup
+    uses: ./.github/workflows/build_all.yml
+    with:
+      mod_name: "${{ needs.setup.outputs.mod_name }}"
+      versions: "${{ needs.setup.outputs.versions }}"
+      version_type: beta
+
+  checkstyle:
+    name: Check Style
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      checks: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Setup Review Dog
+        uses: reviewdog/action-setup@v1
+        with:
+          reviewdog_version: latest
+
+      - name: Download Check Style
+        run: curl -o checkstyle.jar -L https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.21.4/checkstyle-10.21.4-all.jar
+
+      - name: Check Style
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: java -jar checkstyle.jar -c style.xml -f xml src | reviewdog -f=checkstyle -name="Checkstyle" -reporter=github-pr-review -fail-level=any

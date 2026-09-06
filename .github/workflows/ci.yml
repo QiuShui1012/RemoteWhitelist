@@ -1,0 +1,33 @@
+name: CI
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - dev/**
+    paths:
+      - .github/workflows/**
+      - gradle/**
+      - gradle.properties
+      - gradlew
+      - gradlew.bat
+      - settings.gradle
+      - settings.json
+      - build.gradle
+      - src/**
+      - versions/**
+      - style.xml
+
+jobs:
+  setup:
+    name: Setup Environment
+    uses: ./.github/workflows/setup.yml
+
+  build:
+    name: Build All Artifacts
+    needs: setup
+    uses: ./.github/workflows/build_all.yml
+    with:
+      mod_name: "${{ needs.setup.outputs.mod_name }}"
+      versions: "${{ needs.setup.outputs.versions }}"
+      version_type: alpha

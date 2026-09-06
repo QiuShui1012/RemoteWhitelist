@@ -1,0 +1,66 @@
+name: Build All Versions
+on:
+  workflow_call:
+    inputs:
+      mod_name:
+        type: string
+        required: true
+      versions:
+        description: 'Versions JSON'
+        type: string
+        required: true
+      version_type:
+        description: 'Version Type'
+        type: string
+        required: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJson(inputs.versions).versions }}
+    env:
+      VERSION_TYPE: ${{ inputs.version_type }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Javas
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: |
+            21
+            25
+          cache: 'gradle'
+
+      - name: Make Gradle Wrapper Executable
+        if: ${{ runner.os != 'Windows' }}
+        run: chmod +x ./gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build with Gradle
+        run: ./gradlew :${{ matrix.version }}:build
+
+      - name: Upload Jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: "${{ inputs.mod_name }} ${{ matrix.version }} Jar"
+          path: |
+            versions/${{ matrix.version }}/build/libs/*.jar
+            !versions/${{ matrix.version }}/build/libs/*-sources.jar
+          if-no-files-found: error
+
+      - name: Upload Sources Jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: "${{ inputs.mod_name }} ${{ matrix.version }} Sources Jar"
+          path: versions/${{ matrix.version }}/build/libs/*-sources.jar
+          if-no-files-found: error

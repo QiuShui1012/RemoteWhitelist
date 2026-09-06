@@ -1,0 +1,51 @@
+name: Release
+on:
+  release:
+    types:
+      - published
+
+jobs:
+  setup:
+    name: Setup Environment
+    uses: ./.github/workflows/setup.yml
+
+  build:
+    name: Build All Artifacts
+    needs: setup
+    uses: ./.github/workflows/build_all.yml
+    with:
+      mod_name: "${{ needs.setup.outputs.mod_name }}"
+      versions: "${{ needs.setup.outputs.versions }}"
+      version_type: release
+
+  publish:
+    name: Publish Release Assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: [setup, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJson(needs.setup.outputs.versions).versions }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Jar
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ needs.setup.outputs.mod_name }} ${{ matrix.version }} Jar"
+          path: versions/${{ matrix.version }}/build/libs/
+
+      - name: Download Sources Jar
+        uses: actions/download-artifact@v4
+        with:
+          name: "${{ needs.setup.outputs.mod_name }} ${{ matrix.version }} Sources Jar"
+          path: versions/${{ matrix.version }}/build/libs/
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            versions/${{ matrix.version }}/build/libs/*.jar
