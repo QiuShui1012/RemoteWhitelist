@@ -140,7 +140,7 @@ public final class RemoteWhitelist {
         RemoteWhitelist.manager = new RemoteWhitelistManager(
             access,
             new RemoteWhitelistStore(cacheFile),
-            new AuthlibUuidLookup(server)
+            new AuthlibUuidLookup(server, config.lookupRetries())
         );
         RemoteWhitelist.manager.start();
     }

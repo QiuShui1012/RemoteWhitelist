@@ -40,6 +40,12 @@ public final class Config {
             "（在服务端启动时及通过 reload 命令拉取）。")
         .defineInRange("pollIntervalSeconds", 0, 0, 86_400);
 
+    public static final ModConfigSpec.IntValue LOOKUP_RETRIES = Config.BUILDER
+        .comment(
+            "某个名字无法从资料库解析出 uuid 时，额外重试的次数。",
+            "0 表示不重试。")
+        .defineInRange("lookupRetries", 5, 0, 100);
+
     private static final ModConfigSpec SPEC = Config.BUILDER.build();
 
     private Config() {
@@ -60,10 +66,13 @@ public final class Config {
             Config.ENABLED.get(),
             Config.URL.get(),
             Config.FORMAT.get(),
-            Config.POLL_INTERVAL_SECONDS.get());
+            Config.POLL_INTERVAL_SECONDS.get(),
+            Config.LOOKUP_RETRIES.get());
     }
 
     /** 与白名单 manager 相关的配置值的不可变快照。 */
-    public record RemoteWhitelistConfig(boolean enabled, String url, String format, int pollIntervalSeconds) {
+    public record RemoteWhitelistConfig(
+        boolean enabled, String url, String format, int pollIntervalSeconds, int lookupRetries
+    ) {
     }
 }

@@ -17,17 +17,20 @@ import org.slf4j.LoggerFactory;
  *
  * <p>1.21.x 上服务端的 {@code GameProfileCache} 会在后台执行器里通过游戏资料库解析
  * 未知名字；26.x 上则直接查询资料库。两者都复用服务端自身的缓存，而不是单独向
- * Mojang 发起 HTTP 请求。</p>
+ * Mojang 发起 HTTP 请求。某个名字解析失败时按构造参数重试若干次（默认由配置
+ * {@code lookupRetries} 决定）。</p>
  */
 public final class AuthlibUuidLookup implements UuidLookup {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AuthlibUuidLookup.class);
 
     private final MinecraftServer server;
+    private final int retries;
     private final Map<String, Boolean> absent = new ConcurrentHashMap<>();
 
-    public AuthlibUuidLookup(MinecraftServer server) {
+    public AuthlibUuidLookup(MinecraftServer server, int retries) {
         this.server = server;
+        this.retries = Math.max(0, retries);
     }
 
     @Override
@@ -44,16 +47,33 @@ public final class AuthlibUuidLookup implements UuidLookup {
             if (this.absent.containsKey(name)) {
                 continue;
             }
-            Optional<UUID> uuid = this.lookup(name);
+            Optional<UUID> uuid = this.lookupWithRetries(name);
             if (uuid.isPresent()) {
                 result.put(name, uuid.get());
             } else {
                 this.absent.put(name, Boolean.TRUE);
                 AuthlibUuidLookup.LOGGER.warn(
-                    "No uuid could be resolved for player '{}' through the server's profile services", name);
+                    "No uuid could be resolved for player '{}' after {} attempt(s) through the server's profile services",
+                    name, this.retries + 1);
             }
         }
         return result;
+    }
+
+    private Optional<UUID> lookupWithRetries(String name) {
+        Optional<UUID> uuid = this.lookup(name);
+        for (int attempt = 1; uuid.isEmpty() && attempt <= this.retries; attempt++) {
+            AuthlibUuidLookup.LOGGER.info(
+                "Retrying uuid lookup for player '{}' (attempt {}/{})", name, attempt, this.retries);
+            try {
+                Thread.sleep(500L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+            uuid = this.lookup(name);
+        }
+        return uuid;
     }
 
     private Optional<UUID> lookup(String name) {
