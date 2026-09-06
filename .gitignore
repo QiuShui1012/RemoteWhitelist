@@ -18,6 +18,9 @@ gradle-app.setting
 # Local build environment
 local.properties
 
+# Local-only dependency mirror (never committed, only used to work around flaky CDN downloads)
+.gradle-local/
+
 # Common working directory
 run/
 runs/

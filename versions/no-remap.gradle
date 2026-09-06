@@ -22,6 +22,16 @@ loom.silentMojangMappingsLicense()
 repositories {
     mavenLocal()
 
+    // Local-only mirror to work around flaky downloads from the NeoForge CDN.
+    // Only active when the mirror directory exists (never on CI), falls back to remote otherwise.
+    def localMirror = file("${rootDir}/.gradle-local/neoform-mirror")
+    if (localMirror.exists()) {
+        maven {
+            name = "NeoForgeLocalMirror"
+            url = localMirror.toURI()
+        }
+    }
+
     maven {
         name = "NeoForge"
         url = "https://maven.neoforged.net/releases"
