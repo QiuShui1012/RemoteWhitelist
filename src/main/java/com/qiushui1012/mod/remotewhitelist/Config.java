@@ -1,6 +1,7 @@
 package com.qiushui1012.mod.remotewhitelist;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -46,6 +47,24 @@ public final class Config {
             "0 表示不重试。")
         .defineInRange("lookupRetries", 5, 0, 100);
 
+    public static final ModConfigSpec.ConfigValue<String> WS_URL = Config.BUILDER
+        .comment(
+            "WebSocket 服务端地址（ws:// 或 wss://）。留空则禁用 WebSocket。",
+            "连接建立后，收到匹配事件时模组会重新拉取一次白名单。")
+        .define("wsUrl", "");
+
+    public static final ModConfigSpec.ConfigValue<String> WS_API_KEY = Config.BUILDER
+        .comment(
+            "可选的 API Key。设置后连接时以 Authorization: Bearer <key> 头发送。")
+        .define("wsApiKey", "");
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> WS_EVENT_TYPES = Config.BUILDER
+        .comment(
+            "需要触发重新拉取的事件类型列表。每条消息若为 JSON，则取 type 字段",
+            "（没有 type 时取 event 字段）作为事件类型；纯文本则整条作为事件类型。",
+            "列表为空时，收到任意消息都触发重新拉取。")
+        .defineList("wsEventTypes", List.of(), element -> element instanceof String);
+
     private static final ModConfigSpec SPEC = Config.BUILDER.build();
 
     private Config() {
@@ -67,12 +86,22 @@ public final class Config {
             Config.URL.get(),
             Config.FORMAT.get(),
             Config.POLL_INTERVAL_SECONDS.get(),
-            Config.LOOKUP_RETRIES.get());
+            Config.LOOKUP_RETRIES.get(),
+            Config.WS_URL.get(),
+            Config.WS_API_KEY.get(),
+            List.copyOf(Config.WS_EVENT_TYPES.get()));
     }
 
     /** 与白名单 manager 相关的配置值的不可变快照。 */
     public record RemoteWhitelistConfig(
-        boolean enabled, String url, String format, int pollIntervalSeconds, int lookupRetries
+        boolean enabled,
+        String url,
+        String format,
+        int pollIntervalSeconds,
+        int lookupRetries,
+        String wsUrl,
+        String wsApiKey,
+        List<String> wsEventTypes
     ) {
     }
 }

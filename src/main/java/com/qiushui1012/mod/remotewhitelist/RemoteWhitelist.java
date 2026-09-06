@@ -6,6 +6,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.qiushui1012.mod.remotewhitelist.whitelist.AuthlibUuidLookup;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistManager;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistStore;
+import com.qiushui1012.mod.remotewhitelist.whitelist.WebSocketReloader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -25,7 +26,8 @@ import javax.annotation.Nullable;
 
 /**
  * RemoteWhitelist 通过 HTTP 提供的一份 JSON 文档来同步服务器的白名单（配置见
- * {@code remotewhitelist-server.toml}）。
+ * {@code remotewhitelist-server.toml}）。配置了 {@code wsUrl} 时还会订阅一个
+ * WebSocket，收到匹配事件后触发一次重新拉取。
  */
 @Mod(RemoteWhitelist.MOD_ID)
 public final class RemoteWhitelist {
@@ -33,6 +35,9 @@ public final class RemoteWhitelist {
 
     @Nullable
     private static volatile RemoteWhitelistManager manager;
+
+    @Nullable
+    private WebSocketReloader wsReloader;
 
     public RemoteWhitelist(FMLModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, Config.spec());
@@ -143,6 +148,15 @@ public final class RemoteWhitelist {
             new AuthlibUuidLookup(server, config.lookupRetries())
         );
         RemoteWhitelist.manager.start();
+        if (!config.wsUrl().isBlank()) {
+            this.wsReloader = new WebSocketReloader(
+                config.wsUrl(),
+                config.wsApiKey(),
+                config.wsEventTypes(),
+                RemoteWhitelist.manager::refreshNow
+            );
+            this.wsReloader.start();
+        }
     }
 
     private static RemoteWhitelistManager.ConfigAccess configAccess(
@@ -180,6 +194,10 @@ public final class RemoteWhitelist {
         if (RemoteWhitelist.manager != null) {
             RemoteWhitelist.manager.stop();
             RemoteWhitelist.manager = null;
+        }
+        if (this.wsReloader != null) {
+            this.wsReloader.close();
+            this.wsReloader = null;
         }
     }
 }
