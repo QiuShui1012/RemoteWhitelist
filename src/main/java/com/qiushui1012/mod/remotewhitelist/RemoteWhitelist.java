@@ -153,6 +153,7 @@ public final class RemoteWhitelist {
                 config.wsUrl(),
                 config.wsApiKey(),
                 config.wsEventTypes(),
+                config.wsReconnect(),
                 RemoteWhitelist.manager::refreshNow
             );
             this.wsReloader.start();

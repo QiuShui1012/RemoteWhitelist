@@ -65,6 +65,12 @@ public final class Config {
             "列表为空时，收到任意消息都触发重新拉取。")
         .defineList("wsEventTypes", List.of(), element -> element instanceof String);
 
+    public static final ModConfigSpec.BooleanValue WS_RECONNECT = Config.BUILDER
+        .comment(
+            "断线后是否自动重连。重连等待按指数退避：第 1 次约 0.5–1s，每次翻倍，",
+            "第 6 次起封顶在 30s–60s 之间随机。为 false 时断线后不重连。")
+        .define("wsReconnect", true);
+
     private static final ModConfigSpec SPEC = Config.BUILDER.build();
 
     private Config() {
@@ -89,7 +95,8 @@ public final class Config {
             Config.LOOKUP_RETRIES.get(),
             Config.WS_URL.get(),
             Config.WS_API_KEY.get(),
-            List.copyOf(Config.WS_EVENT_TYPES.get()));
+            List.copyOf(Config.WS_EVENT_TYPES.get()),
+            Config.WS_RECONNECT.get());
     }
 
     /** 与白名单 manager 相关的配置值的不可变快照。 */
@@ -101,7 +108,8 @@ public final class Config {
         int lookupRetries,
         String wsUrl,
         String wsApiKey,
-        List<String> wsEventTypes
+        List<String> wsEventTypes,
+        boolean wsReconnect
     ) {
     }
 }
