@@ -17,7 +17,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>1.21.x 上服务端的 {@code GameProfileCache} 会在后台执行器里通过游戏资料库解析
  * 未知名字；26.x 上则直接查询资料库。两者都复用服务端自身的缓存，而不是单独向
- * Mojang 发起 HTTP 请求。</p>
+ * Mojang 发起 HTTP 请求。离线服务器（{@code online-mode=false}）不做正版身份验证，
+ * 玩家 uuid 由名字按离线算法得出，因此名字一律解析为对应的离线 uuid，保证远程
+ * 白名单能与登录玩家匹配。</p>
  */
 public final class AuthlibUuidLookup implements UuidLookup {
 
@@ -50,6 +52,11 @@ public final class AuthlibUuidLookup implements UuidLookup {
     }
 
     private Optional<UUID> lookup(String name) {
+        // 离线服务器不验证正版身份：登录 uuid 由名字按离线算法生成，若此处仍解析成
+        // 正版 uuid，远程“仅名字”白名单将永远匹配不上登录的玩家。
+        if (!this.server.usesAuthentication()) {
+            return Optional.of(net.minecraft.core.UUIDUtil.createOfflinePlayerUUID(name));
+        }
         //#if MC >= 26_01_02
         //$$ // 资料库会在调用线程上同步应答。
         //$$ java.util.List<UUID> found = new java.util.ArrayList<>();

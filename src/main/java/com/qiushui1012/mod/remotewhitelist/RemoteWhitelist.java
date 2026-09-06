@@ -1,10 +1,5 @@
 package com.qiushui1012.mod.remotewhitelist;
 
-import java.nio.file.Path;
-import java.util.UUID;
-
-import javax.annotation.Nullable;
-
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -23,6 +18,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+
+import java.nio.file.Path;
+import java.util.UUID;
+import javax.annotation.Nullable;
 
 /**
  * RemoteWhitelist 通过 HTTP 提供的一份 JSON 文档来同步服务器的白名单（配置见
@@ -137,7 +136,10 @@ public final class RemoteWhitelist {
         Path cacheFile = Config.cacheFile();
         RemoteWhitelistManager.ConfigAccess access = RemoteWhitelist.configAccess(config, cacheFile);
         RemoteWhitelist.manager = new RemoteWhitelistManager(
-            access, new RemoteWhitelistStore(cacheFile), new AuthlibUuidLookup(server));
+            access,
+            new RemoteWhitelistStore(cacheFile),
+            new AuthlibUuidLookup(server)
+        );
         RemoteWhitelist.manager.start();
     }
 
