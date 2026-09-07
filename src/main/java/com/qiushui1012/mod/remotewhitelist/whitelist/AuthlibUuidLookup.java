@@ -77,36 +77,36 @@ public final class AuthlibUuidLookup implements UuidLookup {
     }
 
     private Optional<UUID> lookup(String name) {
-        //#if MC >= 26_01_02
-        //$$ // 资料库会在调用线程上同步应答。
-        //$$ java.util.List<UUID> found = new java.util.ArrayList<>();
-        //$$ com.mojang.authlib.GameProfileRepository repository = this.server.services().profileRepository();
+        //#if MC < 26_01_02
         //$$ try {
-        //$$     repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
-        //$$         new com.mojang.authlib.ProfileLookupCallback() {
-        //$$             @Override
-        //$$             public void onProfileLookupSucceeded(String profileName, UUID profileId) {
-        //$$                 found.add(profileId);
-        //$$             }
-        //$$
-        //$$             @Override
-        //$$             public void onProfileLookupFailed(String profileName, Exception exception) {
-        //$$                 AuthlibUuidLookup.LOGGER.warn(
-        //$$                     "Profile lookup failed for player '{}': {}", profileName, exception.toString());
-        //$$             }
-        //$$         });
+        //$$     return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join()
+        //$$         .map(com.mojang.authlib.GameProfile::getId);
         //$$ } catch (RuntimeException e) {
         //$$     AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+        //$$     return Optional.empty();
         //$$ }
-        //$$ return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
         //#else
+        // 资料库会在调用线程上同步应答。
+        java.util.List<UUID> found = new java.util.ArrayList<>();
+        com.mojang.authlib.GameProfileRepository repository = this.server.services().profileRepository();
         try {
-            return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join()
-                .map(com.mojang.authlib.GameProfile::getId);
+            repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
+                new com.mojang.authlib.ProfileLookupCallback() {
+                    @Override
+                    public void onProfileLookupSucceeded(String profileName, UUID profileId) {
+                        found.add(profileId);
+                    }
+
+                    @Override
+                    public void onProfileLookupFailed(String profileName, Exception exception) {
+                        AuthlibUuidLookup.LOGGER.warn(
+                            "Profile lookup failed for player '{}': {}", profileName, exception.toString());
+                    }
+                });
         } catch (RuntimeException e) {
             AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
-            return Optional.empty();
         }
+        return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
         //#endif
     }
 }

@@ -24,22 +24,22 @@ public abstract class PlayerListMixin {
 
     @Inject(method = "isWhiteListed", at = @At("HEAD"), cancellable = true)
     private void allowRemoteWhitelisted(
-        //#if MC >= 26_01_02
-        //$$ net.minecraft.server.players.NameAndId player,
+        //#if MC < 26_01_02
+        //$$ com.mojang.authlib.GameProfile player,
         //#else
-        com.mojang.authlib.GameProfile player,
+        net.minecraft.server.players.NameAndId player,
         //#endif
         CallbackInfoReturnable<Boolean> cir
     ) {
         if (
             this.isUsingWhitelist()
             && RemoteWhitelist.isRemoteWhitelisted(
-                //#if MC >= 26_01_02
-                //$$ player.id(),
-                //$$ player.name()
+                //#if MC < 26_01_02
+                //$$ player.getId(),
+                //$$ player.getName()
                 //#else
-                player.getId(),
-                player.getName()
+                player.id(),
+                player.name()
                 //#endif
             )
         ) {

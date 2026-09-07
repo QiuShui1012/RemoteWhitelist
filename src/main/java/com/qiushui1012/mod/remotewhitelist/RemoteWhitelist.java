@@ -75,12 +75,12 @@ public final class RemoteWhitelist {
     }
 
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        //#if MC >= 26_01_02
-        //$$ java.util.function.Predicate<CommandSourceStack> admin =
-        //$$     net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
+        //#if MC < 26_01_02
+        //$$ java.util.function.Predicate<CommandSourceStack> admin = source ->
+        //$$     source.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
         //#else
-        java.util.function.Predicate<CommandSourceStack> admin = source ->
-            source.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
+        java.util.function.Predicate<CommandSourceStack> admin =
+            net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
         //#endif
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")

@@ -1,8 +1,8 @@
-//#if MC >= 26_01_02
-//$$ @org.jspecify.annotations.NullMarked
+//#if MC < 26_01_02
+//$$ @com.mojang.logging.annotations.FieldsAreNonnullByDefault
+//$$ @com.mojang.logging.annotations.MethodsReturnNonnullByDefault
+//$$ @javax.annotation.ParametersAreNonnullByDefault
 //#else
-@com.mojang.logging.annotations.FieldsAreNonnullByDefault
-@com.mojang.logging.annotations.MethodsReturnNonnullByDefault
-@javax.annotation.ParametersAreNonnullByDefault
+@org.jspecify.annotations.NullMarked
 //#endif
 package com.qiushui1012.mod.remotewhitelist.whitelist;
