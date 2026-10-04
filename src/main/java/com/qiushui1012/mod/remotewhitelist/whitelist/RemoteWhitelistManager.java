@@ -1,12 +1,13 @@
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -22,8 +23,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.qiushui1012.mod.remotewhitelist.whitelist.WhitelistFormat.FormatException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * 从配置的 url 拉取白名单数据，用配置的格式解析它，并让
@@ -31,11 +32,15 @@ import org.slf4j.LoggerFactory;
  *
  * <p>失败时的行为：当拉取或解析失败且磁盘上存在先前成功的结果时，把它作为兜底加载
  * （记录警告日志）；没有任何缓存数据时，远程白名单被置空。失败的刷新从不抛异常。
+ *
+ * <p>传输使用 {@link HttpURLConnection}：这是 Java 8 上唯一可用的 HTTP 客户端，
+ * 因此在所有目标版本上行为一致（{@code java.net.http} 需要 Java 11）。
  */
 public final class RemoteWhitelistManager {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(RemoteWhitelistManager.class);
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    private static final Logger LOGGER = LogManager.getLogger(RemoteWhitelistManager.class);
+    private static final int CONNECT_TIMEOUT_MILLIS = 30_000;
+    private static final int READ_TIMEOUT_MILLIS = 30_000;
 
     /** 注入的配置访问器，使本类不依赖 MC 类。 */
     public interface ConfigAccess {
@@ -54,7 +59,6 @@ public final class RemoteWhitelistManager {
     private final ConfigAccess config;
     private final RemoteWhitelistStore store;
     private final UuidLookup resolver;
-    private final HttpClient http;
     private final AtomicBoolean running = new AtomicBoolean();
     @Nullable
     private ScheduledExecutorService scheduler;
@@ -69,10 +73,6 @@ public final class RemoteWhitelistManager {
         this.config = config;
         this.store = store;
         this.resolver = resolver;
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(RemoteWhitelistManager.REQUEST_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
     }
 
     public RemoteWhitelistStore store() {
@@ -135,7 +135,7 @@ public final class RemoteWhitelistManager {
     }
 
     private void fetchSafe() {
-        if (!this.config.enabled() || this.config.url() == null || this.config.url().isBlank()) {
+        if (!this.config.enabled() || this.config.url().trim().isEmpty()) {
             return;
         }
         try {
@@ -148,13 +148,10 @@ public final class RemoteWhitelistManager {
 
     private void fetch() {
         this.lastAttemptEpochMillis.set(System.currentTimeMillis());
-        String body;
+        final String body;
         try {
-            body = this.download(this.config.url());
-        } catch (IOException | InterruptedException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
+            body = RemoteWhitelistManager.download(this.config.url());
+        } catch (IOException e) {
             this.lastSucceeded.set(false);
             String message = "Failed to fetch whitelist data from " + this.config.url() + ": " + e;
             this.lastError = message;
@@ -185,7 +182,7 @@ public final class RemoteWhitelistManager {
         boolean hadCache = this.store.loadFromCache();
         if (!hadCache) {
             this.degraded.set(false);
-            this.store.replaceAll(List.of(), true);
+            this.store.replaceAll(Collections.emptyList(), true);
             RemoteWhitelistManager.LOGGER.warn("No cached remote whitelist available; whitelist emptied");
         } else {
             this.degraded.set(true);
@@ -194,26 +191,39 @@ public final class RemoteWhitelistManager {
         }
     }
 
-    private String download(String url) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-            .timeout(RemoteWhitelistManager.REQUEST_TIMEOUT)
-            .header("Accept", "application/json")
-            .GET()
-            .build();
-        HttpResponse<String> response = this.http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) {
-            throw new IOException("HTTP " + response.statusCode());
+    private static String download(String url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        try {
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(RemoteWhitelistManager.CONNECT_TIMEOUT_MILLIS);
+            connection.setReadTimeout(RemoteWhitelistManager.READ_TIMEOUT_MILLIS);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("Accept", "application/json");
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + status);
+            }
+            try (InputStream stream = connection.getInputStream()) {
+                return RemoteWhitelistManager.readAll(stream);
+            }
+        } finally {
+            connection.disconnect();
         }
-        return response.body();
+    }
+
+    private static String readAll(InputStream stream) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read = stream.read(chunk);
+        while (read != -1) {
+            buffer.write(chunk, 0, read);
+            read = stream.read(chunk);
+        }
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private List<PlayerIdentity> parseBody(String body) throws JsonParseException, FormatException {
-        JsonElement data;
-        try {
-            data = JsonParser.parseString(body);
-        } catch (JsonParseException e) {
-            throw e;
-        }
+        JsonElement data = JsonParser.parseString(body);
         WhitelistFormat format = WhitelistFormat.compile(this.config.format());
         List<WhitelistFormat.Entry> rawEntries = format.collectRaw(data);
         if (format.hasUuidPlaceholder()) {

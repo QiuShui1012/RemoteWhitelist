@@ -2,7 +2,8 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.qiushui1012.mod.remotewhitelist.mixin",
-  "compatibilityLevel": "JAVA_8",
+  "compatibilityLevel": "JAVA_${java_version}",
+  "refmap": "${mod_id}.mixins.refmap.json",
   "server": [
     "PlayerListMixin"
   ],

@@ -24,13 +24,18 @@ import net.minecraft.server.players.PlayerList;
  * {@link PlayerList} 的话处理器永远不会执行，因此两个目标都要列上。多目标 mixin 不
  * 允许带可重映射的 {@code @Shadow}，这也是本类不再影子声明 {@code isUsingWhitelist}
  * 的原因。</p>
+ *
+ * <p>Forge 直到 1.15.2 才随游戏提供 Mixin，1.14.4 的 Forge 需要用户额外安装
+ * MixinBootstrap（见 {@code versions/build.gradle} 里的说明）本类才会生效，
+ * 否则模组会在启动日志里给出提示。</p>
  */
 @Mixin({PlayerList.class, DedicatedPlayerList.class})
 public abstract class PlayerListMixin {
 
     @Inject(method = "isWhiteListed", at = @At("RETURN"), cancellable = true)
     private void allowRemoteWhitelisted(
-        //#if MC < 26_01_02
+        // 1.21.9 起 isWhiteListed 收的是 NameAndId（GameProfile 的 record 化替代）。
+        //#if MC < 1_21_09
         //$$ com.mojang.authlib.GameProfile player,
         //#else
         net.minecraft.server.players.NameAndId player,
@@ -40,7 +45,7 @@ public abstract class PlayerListMixin {
         if (
             !cir.getReturnValueZ()
             && RemoteWhitelist.isRemoteWhitelisted(
-                //#if MC < 26_01_02
+                //#if MC < 1_21_09
                 //$$ player.getId(),
                 //$$ player.getName()
                 //#else

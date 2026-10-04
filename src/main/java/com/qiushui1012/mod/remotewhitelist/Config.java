@@ -1,12 +1,14 @@
 package com.qiushui1012.mod.remotewhitelist;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** 远程白名单的服务端配置。 */
+/** 远程白名单的 NeoForge 服务端配置。 */
 public final class Config {
 
     public static final String DEFAULT_FORMAT = "[{\"name\":\"<name>\",\"uuid\":\"<uuid>\"}]";
@@ -63,7 +65,7 @@ public final class Config {
             "需要触发重新拉取的事件类型列表。每条消息若为 JSON，则取 type 字段",
             "（没有 type 时取 event 字段）作为事件类型；纯文本则整条作为事件类型。",
             "列表为空时，收到任意消息都触发重新拉取。")
-        .defineList("wsEventTypes", List.of(), element -> element instanceof String);
+        .defineList("wsEventTypes", Collections.<String>emptyList(), element -> element instanceof String);
 
     public static final ModConfigSpec.BooleanValue WS_RECONNECT = Config.BUILDER
         .comment(
@@ -95,21 +97,7 @@ public final class Config {
             Config.LOOKUP_RETRIES.get(),
             Config.WS_URL.get(),
             Config.WS_API_KEY.get(),
-            List.copyOf(Config.WS_EVENT_TYPES.get()),
+            new ArrayList<>(Config.WS_EVENT_TYPES.get()),
             Config.WS_RECONNECT.get());
-    }
-
-    /** 与白名单 manager 相关的配置值的不可变快照。 */
-    public record RemoteWhitelistConfig(
-        boolean enabled,
-        String url,
-        String format,
-        int pollIntervalSeconds,
-        int lookupRetries,
-        String wsUrl,
-        String wsApiKey,
-        List<String> wsEventTypes,
-        boolean wsReconnect
-    ) {
     }
 }

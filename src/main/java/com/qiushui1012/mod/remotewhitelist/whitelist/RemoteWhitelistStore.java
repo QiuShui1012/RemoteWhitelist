@@ -19,10 +19,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import com.qiushui1012.mod.remotewhitelist.util.Uuids;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * 远程白名单的内存持有者，外加其磁盘缓存。
@@ -32,18 +31,19 @@ import org.slf4j.LoggerFactory;
  */
 public final class RemoteWhitelistStore {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(RemoteWhitelistStore.class);
+    private static final Logger LOGGER = LogManager.getLogger(RemoteWhitelistStore.class);
 
+    @Nullable
     private final Path cacheFile;
 
     /** uuid -> 当前远程白名单上的玩家身份。 */
-    private volatile Map<UUID, PlayerIdentity> byUuid = Map.of();
+    private volatile Map<UUID, PlayerIdentity> byUuid = Collections.emptyMap();
     /** 小写名字 -> uuid 仍未知的玩家身份。 */
-    private volatile Map<String, PlayerIdentity> byName = Map.of();
+    private volatile Map<String, PlayerIdentity> byName = Collections.emptyMap();
     private volatile long lastSuccessEpochMillis;
     private volatile boolean loadedFromCache;
 
-    public RemoteWhitelistStore(Path cacheFile) {
+    public RemoteWhitelistStore(@Nullable Path cacheFile) {
         this.cacheFile = cacheFile;
     }
 
@@ -97,8 +97,9 @@ public final class RemoteWhitelistStore {
         Map<UUID, PlayerIdentity> uuidMap = new LinkedHashMap<>();
         Map<String, PlayerIdentity> nameMap = new LinkedHashMap<>();
         for (PlayerIdentity entry : entries) {
-            if (entry.uuid() != null) {
-                uuidMap.put(entry.uuid(), entry);
+            UUID uuid = entry.uuid();
+            if (uuid != null) {
+                uuidMap.put(uuid, entry);
             } else {
                 nameMap.put(entry.name().toLowerCase(java.util.Locale.ROOT), entry);
             }
@@ -116,11 +117,12 @@ public final class RemoteWhitelistStore {
      * 返回 {@code false}。该方法从不抛异常。
      */
     public synchronized boolean loadFromCache() {
-        if (this.cacheFile == null || !Files.isRegularFile(this.cacheFile)) {
+        Path file = this.cacheFile;
+        if (file == null || !Files.isRegularFile(file)) {
             return false;
         }
         try {
-            String text = Files.readString(this.cacheFile, StandardCharsets.UTF_8);
+            String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             JsonElement players = root.get("players");
             if (players == null || !players.isJsonArray()) {
@@ -143,22 +145,23 @@ public final class RemoteWhitelistStore {
             this.replaceAll(parsed, false);
             this.loadedFromCache = true;
             RemoteWhitelistStore.LOGGER.info(
-                "Remote whitelist loaded {} entries from cache {}", parsed.size(), this.cacheFile);
+                "Remote whitelist loaded {} entries from cache {}", parsed.size(), file);
             return true;
         } catch (IOException | JsonParseException | IllegalStateException e) {
             RemoteWhitelistStore.LOGGER.warn(
-                "Failed to read remote whitelist cache {}: {}", this.cacheFile, e.toString());
+                "Failed to read remote whitelist cache {}: {}", file, e.toString());
             return false;
         }
     }
 
     private void writeCache(Map<UUID, PlayerIdentity> uuidMap, Map<String, PlayerIdentity> nameMap) {
-        if (this.cacheFile == null) {
+        Path file = this.cacheFile;
+        if (file == null) {
             return;
         }
         try {
-            if (this.cacheFile.getParent() != null) {
-                Files.createDirectories(this.cacheFile.getParent());
+            if (file.getParent() != null) {
+                Files.createDirectories(file.getParent());
             }
             JsonObject root = new JsonObject();
             root.addProperty("lastSuccess", System.currentTimeMillis());
@@ -170,18 +173,19 @@ public final class RemoteWhitelistStore {
                 players.add(RemoteWhitelistStore.toJson(entry));
             }
             root.add("players", players);
-            Files.writeString(this.cacheFile, root.toString(), StandardCharsets.UTF_8);
+            Files.write(file, root.toString().getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             RemoteWhitelistStore.LOGGER.warn(
-                "Failed to write remote whitelist cache {}: {}", this.cacheFile, e.toString());
+                "Failed to write remote whitelist cache {}: {}", file, e.toString());
         }
     }
 
     private static JsonObject toJson(PlayerIdentity entry) {
         JsonObject json = new JsonObject();
         json.addProperty("name", entry.name());
-        if (entry.uuid() != null) {
-            json.addProperty("uuid", entry.uuid().toString());
+        UUID uuid = entry.uuid();
+        if (uuid != null) {
+            json.addProperty("uuid", uuid.toString());
         }
         return json;
     }

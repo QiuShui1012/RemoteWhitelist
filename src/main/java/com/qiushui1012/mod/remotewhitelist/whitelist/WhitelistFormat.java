@@ -2,6 +2,7 @@ package com.qiushui1012.mod.remotewhitelist.whitelist;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -10,8 +11,8 @@ import javax.annotation.Nullable;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import com.qiushui1012.mod.remotewhitelist.util.Uuids;
 
 /**
@@ -78,7 +79,7 @@ public final class WhitelistFormat {
         final JsonElement parsed;
         try {
             parsed = JsonParser.parseString(template);
-        } catch (JsonSyntaxException e) {
+        } catch (JsonParseException e) {
             throw new FormatException("Format is not valid JSON: " + e.getMessage(), e);
         }
         Cursor cursor = new Cursor();
@@ -127,7 +128,8 @@ public final class WhitelistFormat {
         if (data == null || data.isJsonNull()) {
             return;
         }
-        if (node instanceof ArrayNode arrayNode) {
+        if (node instanceof ArrayNode) {
+            ArrayNode arrayNode = (ArrayNode) node;
             if (!data.isJsonArray()) {
                 return;
             }
@@ -136,7 +138,8 @@ public final class WhitelistFormat {
                 this.walk(arrayNode.element, element, elementContext);
                 elementContext.flush();
             }
-        } else if (node instanceof ObjectNode objectNode) {
+        } else if (node instanceof ObjectNode) {
+            ObjectNode objectNode = (ObjectNode) node;
             if (!data.isJsonObject()) {
                 return;
             }
@@ -144,7 +147,8 @@ public final class WhitelistFormat {
             for (Node child : objectNode.children) {
                 this.walk(child, dataObject.get(child.key), context);
             }
-        } else if (node instanceof PlaceholderNode placeholder) {
+        } else if (node instanceof PlaceholderNode) {
+            PlaceholderNode placeholder = (PlaceholderNode) node;
             if (!data.isJsonPrimitive() || !data.getAsJsonPrimitive().isString()) {
                 return;
             }
@@ -169,7 +173,7 @@ public final class WhitelistFormat {
         }
 
         void addName(String name) {
-            if (name == null || name.isBlank()) {
+            if (name.trim().isEmpty()) {
                 return;
             }
             this.flush();
@@ -232,9 +236,11 @@ public final class WhitelistFormat {
         if (template.isJsonObject()) {
             ObjectNode object = new ObjectNode();
             JsonObject templateObject = template.getAsJsonObject();
-            for (String key : templateObject.keySet()) {
-                Node child = WhitelistFormat.compileNode(templateObject.get(key), cursor);
-                child.key = key;
+            // JsonObject.keySet() 直到 Gson 2.8.6 才有，而 1.14~1.16 带的是 2.8.0，
+            // 因此这里统一走 entrySet()。
+            for (Map.Entry<String, JsonElement> entry : templateObject.entrySet()) {
+                Node child = WhitelistFormat.compileNode(entry.getValue(), cursor);
+                child.key = entry.getKey();
                 object.children.add(child);
             }
             return object;

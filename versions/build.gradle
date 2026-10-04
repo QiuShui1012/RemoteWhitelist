@@ -6,19 +6,92 @@ plugins {
 final int mcVersion = project.mcVersion
 final String modPlatform = project.modPlatform
 final boolean unobfuscated = mcVersion >= 26_00_00
+final boolean fabricLike = modPlatform == "fabric" || modPlatform == "quilt"
+final boolean forgeLike = modPlatform == "forge" || modPlatform == "neoforge"
+final String modId = project.parent.property("mod.id")
+
+// Per-era Java levels and resource pack format. These must be computed before the
+// preprocessor is configured: the JAVA var decides which Java-8-only fallbacks get
+// compiled, and it cannot be read off the `java` extension because Gradle resolves that
+// against the JVM running the build rather than the era toolchain.
+//   26.x            -> toolchain 25, bytecode 25, pack format 121.0
+//   1.21.9+         -> toolchain 21, bytecode 21, pack format 94.1
+//   1.21~1.21.8     -> toolchain 21, bytecode 21, pack format 81
+//   1.20.5/1.20.6   -> toolchain 21, bytecode 21, pack format 32
+//   1.20.2/1.20.4   -> toolchain 17, bytecode 17, pack format 18/22
+//   1.18.2/1.19.4   -> toolchain 17, bytecode 17, pack format 8/13
+//   1.17.x          -> toolchain 17, bytecode 16, pack format 7
+//   1.14-1.16       -> toolchain 8,  bytecode 8,  pack format 4/5/6
+final int javaToolchain = mcVersion >= 26_00_00 ? 25 : mcVersion > 1_20_04 ? 21 : mcVersion > 1_16_05 ? 17 : 8
+final int javaRelease = mcVersion >= 26_00_00 ? 25 : mcVersion > 1_20_04 ? 21 : mcVersion > 1_17_01 ? 17
+    : mcVersion > 1_16_05 ? 16 : 8
+// pack.mcmeta 的版本声明。
+// 1.21.9 起改用 min_format/max_format，且必须写成 [主版本, 次版本] 列表；这里取数据包
+// 格式（它的下限 81 高于资源包的 64，两种 codec 都能通过），与 NeoForge 自身 jar 一致。
+final Map<Integer, String> packFormatFieldsByVersion = [
+    (1_21_11): "\"min_format\": [94, 1],\n    \"max_format\": [94, 1]",
+    (26_03_00): "\"min_format\": [121, 0],\n    \"max_format\": [121, 0]"
+]
+final Map<Integer, Integer> packFormatsByVersion = [
+    (1_14_04): 4, (1_15_02): 5, (1_16_05): 6, (1_17_01): 7, (1_18_02): 8,
+    (1_19_04): 13, (1_20_02): 18, (1_20_04): 22, (1_20_06): 32, (1_21_08): 81
+]
+final String packFormatFields = packFormatFieldsByVersion.containsKey(mcVersion)
+    ? packFormatFieldsByVersion[mcVersion]
+    : "\"pack_format\": ${packFormatsByVersion[mcVersion] as int}"
+// fabric-api 聚合包在 1.18.2 之前注册的 mod id 是 fabric，之后改为 fabric-api。
+// fabric.mod.json 依赖的是该 id，写死会导致一侧的依赖校验失败。
+final String fabricApiId = mcVersion >= 1_18_02 ? "fabric-api" : "fabric"
+// Forge 从 1.15.2 起才随游戏提供 Mixin（userdev 配置直到那时才列出 org.spongepowered:mixin）。
+// 1.14.4 的 Forge 事件包里（net/minecraftforge/event/**）没有任何能在原版白名单判定之前介入的
+// 事件：唯一的玩家加入事件是 PlayerEvent.PlayerLoggedInEvent，它在原版已经放行之后才触发，
+// 因此无法扩展“已启用的原版白名单”；FML 那一侧只有服务端生命周期事件。所以该节点仍然用
+// PlayerList mixin，但要求用户额外安装 MixinBootstrap 才能在正式环境启动 Mixin：
+//     https://modrinth.com/mod/mixinbootstrap
+// MixinBootstrap 把 Mixin 做成 ModLauncher 的 transformation service，jar 里既没有 mods.toml
+// 也没有 mcmod.info，因此没有 mod id，无法声明成强制依赖，只能在文档与启动日志里提示。
+final boolean needsMixinBootstrap = modPlatform == "forge" && mcVersion <= 1_14_04
 
 apply plugin: unobfuscated ? 'dev.architectury.loom-no-remap' : 'dev.architectury.loom'
+loom.silentMojangMappingsLicense()
+
 apply plugin: "com.replaymod.preprocess"
+
+// 变通：插件把本节点的 mojang mappings 放进 dependencyScope 配置 preprocess-mojangMappings
+// （canBeResolved = false；Gradle 9 里 role 已锁定，脚本也改不成可解析），却又在自己的
+// mergeDestinationNamedAndMojangMappings 任务里直接解析它，于是“混淆节点继承未混淆节点”
+// （1.21.11-* 继承 26.3-*）在解析任务依赖时就报
+// “Resolving dependency configuration 'preprocess-mojangMappings' is not allowed”。
+// 这里照插件对 incoming 一侧的写法，另建一个可解析配置继承同一组依赖，并把该任务的
+// mojangMappings 输入指过去。
+// 上游已在 dev 分支修好（7973f848 “Fix Mojang mappings resolution for
+// unobfuscated-to-obfuscated preprocessing”，恰好是当前 pin 的直接子提交，只改这一个文件）；
+// 把 preprocessor 换到该提交后，这段就可以删掉。
+def localMojangMappings = configurations.getByName("preprocess-mojangMappings").dependencies.isEmpty()
+    ? null
+    : configurations.resolvable("preprocessLocalMojangMappings") {
+        extendsFrom(configurations.getByName("preprocess-mojangMappings"))
+    }
+if (localMojangMappings != null) {
+    afterEvaluate {
+        tasks.matching { it.name == "mergeDestinationNamedAndMojangMappings" }.configureEach {
+            mojangMappings.fileProvider(localMojangMappings.flatMap { it.elements }.map { it.iterator().next().asFile })
+        }
+    }
+}
 
 preprocess {
     vars.put("MC", mcVersion)
-    vars.put("JAVA", java.sourceCompatibility.ordinal() + 1)
+    vars.put("JAVA", javaRelease)
+    vars.put("FABRIC", modPlatform == "fabric" ? 1 : 0)
+    vars.put("FORGE", modPlatform == "forge" ? 1 : 0)
     vars.put("NEOFORGE", modPlatform == "neoforge" ? 1 : 0)
+    vars.put("QUILT", modPlatform == "quilt" ? 1 : 0)
+    vars.put("FABRIC_LIKE", fabricLike ? 1 : 0)
+    vars.put("FORGE_LIKE", forgeLike ? 1 : 0)
 
     patternAnnotation = "com.qiushui1012.mod.remotewhitelist.util.Pattern"
 }
-
-loom.silentMojangMappingsLicense()
 
 repositories {
     mavenLocal()
@@ -38,13 +111,66 @@ repositories {
         url = "https://maven.neoforged.net/releases"
     }
 
+    maven {
+        name = "Forge"
+        url = "https://maven.minecraftforge.net"
+    }
+
+    maven {
+        name = "Fabric"
+        url = "https://maven.fabricmc.net/"
+    }
+
+    maven {
+        name = "Legacy Fabric"
+        url = "https://repo.legacyfabric.net/legacyfabric"
+    }
+
     mavenCentral()
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.property("dependencies.minecraft_version")}"
     if (!unobfuscated) mappings loom.officialMojangMappings()
-    neoForge "net.neoforged:neoforge:${project.property("dependencies.neoforge_version")}"
+
+    switch (modPlatform) {
+        case "fabric":
+            // Fabric loader (and, per era, the fabric-api artifact which provides the
+            // lifecycle + command-registration hooks the shared code uses).
+            String fabricApiVersion = project.findProperty("dependencies.fabric_api_version") as String
+            String fabricLoader = "net.fabricmc:fabric-loader:${project.property("dependencies.fabric_loader_version")}"
+            String fabricApi = fabricApiVersion != null && !fabricApiVersion.isEmpty()
+                ? "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
+                : null
+            // 26.x 的 Minecraft 是未混淆的，loom-no-remap 不注册 mod* 配置，用普通依赖即可。
+            if (unobfuscated) {
+                implementation fabricLoader
+                if (fabricApi != null) implementation fabricApi
+            } else {
+                modImplementation fabricLoader
+                if (fabricApi != null) modImplementation fabricApi
+            }
+            // Fabric's classpath is just Minecraft's own libraries, and 1.20.5 dropped jsr305
+            // from them. The shared sources use javax.annotation.Nullable throughout, so make
+            // sure the annotation is on the compile classpath regardless of the era.
+            compileOnly "com.google.code.findbugs:jsr305:3.0.2"
+            break
+
+        case "forge":
+            forge "net.minecraftforge:forge:${project.property("dependencies.minecraft_version")}-${project.property("dependencies.forge_version")}"
+            if (needsMixinBootstrap) {
+                // 这个 era 的 Forge 自身不带 Mixin，运行时由 MixinBootstrap 提供；编译期用
+                // Forge maven 上的同一份 API，注解处理器照常生成 refmap。
+                compileOnly "org.spongepowered:mixin:0.8.5"
+            }
+            break
+
+        case "neoforge":
+            // Loom's NeoForge dependency provider only looks at the `neoForge` configuration,
+            // including for the unobfuscated 26.x line where no remapping happens.
+            neoForge "net.neoforged:neoforge:${project.property("dependencies.neoforge_version")}"
+            break
+    }
 }
 
 loom {
@@ -53,6 +179,21 @@ loom {
     interfaceInjection {
         enableDependencyInterfaceInjection = false
         isEnabled = false
+    }
+
+    if (!unobfuscated) {
+        mixin {
+            add sourceSets.main, "${modId}.mixins.refmap.json"
+            useLegacyMixinAp = true
+        }
+    }
+
+    // 1.14.4 的 Forge 不认识 --mixin.config（它没有 mixin），而 loom 会把这一项塞进运行参数，
+    // 导致开发服务器直接以 joptsimple.UnrecognizedOptionException 启动失败。
+    if (modPlatform == "forge" && !needsMixinBootstrap) {
+        forge {
+            mixinConfig("${modId}.mixins.json")
+        }
     }
 
     var isJbr = System.getProperty('java.vm.vendor').contains('JetBrains')
@@ -72,7 +213,6 @@ loom {
             if (isJbr) jvmArguments.add "-XX:+AllowEnhancedClassRedefinition"
         }
     }
-
 }
 
 base {
@@ -81,12 +221,35 @@ base {
     version = project.getVersion(project.parent)
 }
 
+if (needsMixinBootstrap) {
+    // loom 的 forge.mixinConfig 会连 --mixin.config 一起注册，这里只补清单项：
+    // MixinBootstrap 启动 Mixin 之后按 MixinConfigs 清单属性加载配置。
+    tasks.named("jar", Jar) {
+        manifest {
+            attributes("MixinConfigs": "${modId}.mixins.json")
+        }
+    }
+}
+
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(unobfuscated ? 25 : 21)
+        languageVersion = JavaLanguageVersion.of(javaToolchain)
     }
 
     withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach { JavaCompile task ->
+    task.options.encoding = "UTF-8"
+    // Match the era toolchain bytecode target explicitly, so old nodes (Java 8) are
+    // compiled with the right target rather than a newer toolchain's default.
+    // `--release` only exists from JDK 9 on, so Java 8 nodes use source/target instead.
+    if (javaToolchain >= 9) {
+        task.options.release.set(javaRelease)
+    } else {
+        task.sourceCompatibility = "1.8"
+        task.targetCompatibility = "1.8"
+    }
 }
 
 processResources {
@@ -99,10 +262,26 @@ processResources {
     inputs.property("mod_authors", project.parent.property("mod.authors"))
     inputs.property("mod_sources", project.parent.property("mod.sources"))
     inputs.property("mod_version", project.getVersion(this.project.parent))
-    inputs.property("java_version", java.sourceCompatibility.getMajorVersion())
+    inputs.property("java_version", javaRelease)
+    inputs.property("pack_format_fields", packFormatFields)
+    inputs.property("loader_id", modPlatform == "neoforge" ? "neoforge" : "forge")
+    inputs.property("fabric_api_id", fabricApiId)
 
-    filesMatching("META-INF/neoforge.mods.toml") {
-        expand([
+    // Per-platform metadata files. The repo's single shared src/main/resources contains
+    // fabric.mod.json (for Fabric), META-INF/mods.toml (Forge + NeoForge < 1.20.5) and
+    // META-INF/neoforge.mods.toml (NeoForge >= 1.20.5 + 26.x). Keep only the files for the
+    // current platform.
+    def platformsFor = { String file, List<String> platforms ->
+        if (!platforms.contains(modPlatform)) {
+            exclude(file)
+        }
+    }
+    platformsFor("fabric.mod.json", ["fabric", "quilt"])
+    platformsFor("META-INF/mods.toml", ["forge"] + (modPlatform == "neoforge" && mcVersion < 1_20_05 ? ["neoforge"] : []))
+    platformsFor("META-INF/neoforge.mods.toml", modPlatform == "neoforge" && mcVersion >= 1_20_05 ? ["neoforge"] : [])
+
+    def expandProps = {
+        [
             "minecraft_dependency" : inputs.properties.get("minecraft_dependency"),
             "mod_id"               : inputs.properties.get("mod_id"),
             "mod_name"             : inputs.properties.get("mod_name"),
@@ -112,8 +291,32 @@ processResources {
             "mod_authors"          : inputs.properties.get("mod_authors"),
             "mod_sources"          : inputs.properties.get("mod_sources"),
             "mod_version"          : inputs.properties.get("mod_version"),
-            "java_version"         : inputs.properties.get("java_version")
-        ])
+            "java_version"         : inputs.properties.get("java_version"),
+            "pack_format_fields"   : inputs.properties.get("pack_format_fields"),
+            "loader_id"            : inputs.properties.get("loader_id"),
+            "fabric_api_id"        : inputs.properties.get("fabric_api_id")
+        ]
+    }
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand(expandProps())
+    }
+    filesMatching("META-INF/mods.toml") {
+        expand(expandProps())
+    }
+    filesMatching("fabric.mod.json") {
+        expand(expandProps())
+    }
+    filesMatching("${modId}.mixins.json") {
+        // 26.x ships unobfuscated, so no refmap is generated for it and the config must not
+        // reference one. The key is filtered out line-wise rather than templated, so the
+        // file stays valid JSON for the remapped nodes.
+        if (unobfuscated) {
+            filter { String line -> line.contains('"refmap"') ? null : line }
+        }
+        expand(expandProps())
+    }
+    filesMatching("pack.mcmeta") {
+        expand(expandProps())
     }
 
     from "${rootDir}/LICENSE"
@@ -123,10 +326,6 @@ tasks.named('sourcesJar').configure {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
     from delombok.outputs.files
     dependsOn delombok
-}
-
-tasks.withType(JavaCompile).configureEach { JavaCompile task ->
-    task.options.encoding = "UTF-8"
 }
 
 tasks.named("runClient").configure {
