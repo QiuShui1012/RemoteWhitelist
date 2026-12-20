@@ -1,7 +1,6 @@
 package com.qiushui1012.mod.remotewhitelist;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.qiushui1012.mod.remotewhitelist.whitelist.AuthlibUuidLookup;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistManager;
@@ -88,6 +87,13 @@ public final class RemoteWhitelist {
                 new net.minecraft.server.permissions.PermissionCheck.Require(
                     net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN));
         //#endif
+        //#if MC < 26_04_00
+        com.mojang.brigadier.arguments.ArgumentType<String> playerArg =
+            com.mojang.brigadier.arguments.StringArgumentType.word();
+        //#else
+        //$$ com.mojang.brigadier.arguments.ArgumentType<String> playerArg =
+        //$$     net.minecraft.commands.arguments.StringArgument.word();
+        //#endif
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
                 .requires(admin)
@@ -97,7 +103,7 @@ public final class RemoteWhitelist {
                 .executes(this::status))
             .then(Commands.literal("query")
                 .requires(admin)
-                .then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("player", playerArg)
                     .executes(this::query))));
     }
 
@@ -133,7 +139,11 @@ public final class RemoteWhitelist {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
         }
-        String name = StringArgumentType.getString(context, "player");
+        //#if MC < 26_04_00
+        String name = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "player");
+        //#else
+        //$$ String name = net.minecraft.commands.arguments.StringArgument.getString(context, "player");
+        //#endif
         RemoteWhitelistStore store = current.store();
         boolean onRemote = store.containsPlayerName(name);
         context.getSource().sendSuccess(() -> Component.literal(
