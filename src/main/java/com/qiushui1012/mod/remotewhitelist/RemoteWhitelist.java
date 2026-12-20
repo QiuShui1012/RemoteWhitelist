@@ -40,7 +40,11 @@ public final class RemoteWhitelist {
     private WebSocketReloader wsReloader;
 
     public RemoteWhitelist(FMLModContainer container) {
+        //#if MC >= 26_03_00
+        //$$ container.registerConfig(ModConfig.Type.SYNCED, Config.spec());
+        //#else
         container.registerConfig(ModConfig.Type.SERVER, Config.spec());
+        //#endif
         NeoForge.EVENT_BUS.register(this);
     }
 
@@ -80,7 +84,9 @@ public final class RemoteWhitelist {
         //$$     source.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
         //#else
         java.util.function.Predicate<CommandSourceStack> admin =
-            net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.Commands.LEVEL_ADMINS);
+            net.minecraft.commands.Commands.hasPermission(
+                new net.minecraft.server.permissions.PermissionCheck.Require(
+                    net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN));
         //#endif
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
