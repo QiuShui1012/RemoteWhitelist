@@ -3,6 +3,8 @@ package com.qiushui1012.mod.remotewhitelist.whitelist;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
@@ -14,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import javax.annotation.Nullable;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -24,8 +27,14 @@ import org.slf4j.LoggerFactory;
 /**
  * 订阅一个 WebSocket 服务端，收到配置内的事件时触发一次白名单刷新。
  *
- * <p>事件类型从文本消息中提取：消息若是 JSON，取 {@code type} 字段（没有时取
- * {@code event} 字段）；否则整条消息作为事件类型。事件列表为空时任意消息都触发。</p>
+ * <p>配置了 API Key 时同时发送 {@code Authorization: Bearer <key>} 与 {@code X-API-Key: <key>} 头；
+ * 可选在建连后发送 {@code {"type":"subscribe","events":[...]}} 订阅帧（事件列表为空时省略
+ * {@code events} 字段）。</p>
+ *
+ * <p>事件类型从文本消息中提取：消息若是 JSON，当 {@code type} 为 {@code "event"} 且存在
+ * {@code event} 字段时取 {@code event} 字段，否则取 {@code type} 字段（没有 {@code type} 时取
+ * {@code event} 字段）；忽略 {@code pong}/{@code error} 控制帧（{@code error} 记录警告）；
+ * 非 JSON 文本整条作为事件类型。事件列表为空时任意非控制消息都触发。</p>
  *
  * <p>断线后可自动重连（由开关控制）。重连等待按指数退避：第 1 次在 0.5–1s 之间随机，
  * 此后每次翻倍，第 6 次起封顶在 30–60s 之间随机；重连成功后计数归零。</p>
@@ -38,6 +47,7 @@ public final class WebSocketReloader {
     private final String url;
     private final String apiKey;
     private final Set<String> eventTypes;
+    private final boolean subscribe;
     private final Runnable onEvent;
     private final boolean reconnect;
     private final HttpClient http;
@@ -54,11 +64,12 @@ public final class WebSocketReloader {
     @Nullable
     private ScheduledFuture<?> pendingReconnect;
 
-    public WebSocketReloader(String url, String apiKey, List<String> eventTypes, boolean reconnect,
-        Runnable onEvent) {
+    public WebSocketReloader(String url, String apiKey, List<String> eventTypes, boolean subscribe,
+        boolean reconnect, Runnable onEvent) {
         this.url = url;
         this.apiKey = apiKey;
-        this.eventTypes = Set.copyOf(eventTypes);
+        this.eventTypes = Collections.unmodifiableSet(new LinkedHashSet<>(eventTypes));
+        this.subscribe = subscribe;
         this.reconnect = reconnect;
         this.onEvent = onEvent;
         this.http = HttpClient.newBuilder()
@@ -97,12 +108,16 @@ public final class WebSocketReloader {
             .connectTimeout(java.time.Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS));
         if (!this.apiKey.isBlank()) {
             builder.header("Authorization", "Bearer " + this.apiKey);
+            builder.header("X-API-Key", this.apiKey);
         }
         WebSocketReloader.LOGGER.info("Connecting to WebSocket {}", this.url);
         builder.buildAsync(URI.create(this.url), new Listener())
             .orTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .whenComplete((webSocket, throwable) -> {
                 if (this.closed) {
+                    if (webSocket != null) {
+                        webSocket.abort();
+                    }
                     return;
                 }
                 if (throwable != null) {
@@ -146,6 +161,19 @@ public final class WebSocketReloader {
         return ThreadLocalRandom.current().nextLong(base, base * 2 + 1);
     }
 
+    private String buildSubscribeMessage() {
+        JsonObject message = new JsonObject();
+        message.addProperty("type", "subscribe");
+        if (!this.eventTypes.isEmpty()) {
+            JsonArray events = new JsonArray();
+            for (String eventType : this.eventTypes) {
+                events.add(eventType);
+            }
+            message.add("events", events);
+        }
+        return message.toString();
+    }
+
     private boolean matches(String eventType) {
         return this.eventTypes.isEmpty() || this.eventTypes.contains(eventType);
     }
@@ -179,10 +207,27 @@ public final class WebSocketReloader {
             }
             JsonObject object = parsed.getAsJsonObject();
             JsonElement type = object.get("type");
-            if (type == null) {
-                type = object.get("event");
+            JsonElement event = object.get("event");
+            if (type != null && type.isJsonPrimitive()) {
+                String typeValue = type.getAsString();
+                if ("pong".equals(typeValue)) {
+                    return null;
+                }
+                if ("error".equals(typeValue)) {
+                    JsonElement error = object.get("error");
+                    WebSocketReloader.LOGGER.warn("WebSocket server reported error: {}",
+                        error != null && error.isJsonPrimitive() ? error.getAsString() : trimmed);
+                    return null;
+                }
+                if (event != null && event.isJsonPrimitive() && "event".equals(typeValue)) {
+                    return event.getAsString();
+                }
+                return typeValue;
             }
-            return type != null && type.isJsonPrimitive() ? type.getAsString() : trimmed;
+            if (event != null && event.isJsonPrimitive()) {
+                return event.getAsString();
+            }
+            return trimmed;
         } catch (JsonSyntaxException e) {
             return trimmed;
         }
@@ -190,15 +235,32 @@ public final class WebSocketReloader {
 
     private final class Listener implements WebSocket.Listener {
 
+        private final StringBuilder textBuffer = new StringBuilder();
+
         @Override
         public void onOpen(WebSocket webSocket) {
             webSocket.request(1);
+            if (WebSocketReloader.this.subscribe) {
+                String payload = WebSocketReloader.this.buildSubscribeMessage();
+                webSocket.sendText(payload, true)
+                    .exceptionally(throwable -> {
+                        WebSocketReloader.LOGGER.warn(
+                            "Failed to send subscribe message to WebSocket {}: {}",
+                            WebSocketReloader.this.url, throwable.toString());
+                        return null;
+                    });
+            }
         }
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            this.textBuffer.append(data);
+            if (last) {
+                String fullMessage = this.textBuffer.toString();
+                this.textBuffer.setLength(0);
+                WebSocketReloader.this.handleMessage(fullMessage);
+            }
             webSocket.request(1);
-            WebSocketReloader.this.handleMessage(data.toString());
             return null;
         }
 

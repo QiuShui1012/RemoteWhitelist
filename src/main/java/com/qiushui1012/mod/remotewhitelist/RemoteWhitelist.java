@@ -169,6 +169,7 @@ public final class RemoteWhitelist {
                 config.wsUrl(),
                 config.wsApiKey(),
                 config.wsEventTypes(),
+                config.wsSubscribe(),
                 config.wsReconnect(),
                 RemoteWhitelist.manager::refreshNow
             );
