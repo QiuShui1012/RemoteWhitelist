@@ -12,6 +12,12 @@ RemoteWhitelist 让 Minecraft 服务器通过 HTTP 获取远程白名单，并�
 2. 如果旧版曾使用 `wsApiKey`，请在 WebSocket 服务端撤销旧密钥，将新密钥只写入实例配置，并清理旧存档和配置模板中的密钥。旧版可能已在玩家登录时同步过该值。
 3. 启动服务器，使用 `/remotewhitelist status` 确认白名单刷新成功。`/remotewhitelist reload` 只会重新拉取名单，修改配置后需要重启服务器。
 
+## WebSocket 订阅
+
+同时配置白名单 `url` 和 `wsUrl` 后，模组会在每次连接成功时发送 `{"type":"subscribe"}`。如果 `wsEventTypes` 非空，消息还会包含按配置顺序去重的 `events` 数组。服务端只推送消息时，请将 `wsSubscribe` 设为 `false`。设置 `wsApiKey` 后，模组会同时发送 `Authorization: Bearer <key>` 和 `X-API-Key: <key>` 请求头，建议使用 `wss://`。
+
+`{"type":"event","event":"whitelist.changed"}`、`{"type":"whitelist.changed"}`、`{"event":"whitelist.changed"}` 和纯文本 `whitelist.changed` 都能匹配同一事件。`wsEventTypes` 留空时接收所有业务事件。`subscribed`、`pong` 和 `error` 类型的控制消息不会触发刷新。单条文本消息的 UTF-8 编码超过 64 KiB 时，客户端会断开连接并按 `wsReconnect` 设置决定是否重连。
+
 ## 构建
 
 [构建矩阵](settings.json) 列出各加载器的构建目标。[主工程](versions/mainProject) 使用 [共享源码](src/main/java)，其他目标通过[版本图](build.gradle)继承源码和平台专用文件。每个目标的 `gradle.properties` 分别定义编译所用的游戏版本与运行时兼容范围。

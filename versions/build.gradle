@@ -110,6 +110,7 @@ repositories {
 dependencies {
     minecraft "com.mojang:minecraft:${project.property("dependencies.minecraft_version")}"
     compileOnly "org.jspecify:jspecify:1.0.0"
+    testImplementation "junit:junit:4.13.2"
     if (!unobfuscated) {
         mappings loom.officialMojangMappings()
     }
@@ -260,6 +261,11 @@ processResources {
     }
 
     from "${rootDir}/LICENSE"
+}
+
+tasks.named('test', Test) {
+    // 游戏自带的日志配置会在工作目录创建 logs 目录。
+    workingDir = temporaryDir
 }
 
 tasks.named('sourcesJar').configure {

@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -12,7 +12,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -23,24 +25,27 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 按事件类型过滤 WebSocket 消息，并在断线后按配置重连。
- * JSON 消息优先使用 {@code type}，缺失时使用 {@code event}。纯文本直接作为事件类型。
- * 重连间隔带有随机偏移，避免大量服务器同时向同一地址发起重连。
+ * 两种客户端共用订阅格式和过滤规则，避免重连或更换游戏版本后订阅不同的事件。
  */
 public abstract class WsReloader {
 
     protected static final Logger LOGGER = LogManager.getLogger(WsReloader.class);
+    protected static final int MAX_MESSAGE_BYTES = 65_536;
 
     /** 每次重连复用同一份只读设置，避免在后台线程读取平台的配置对象。 */
     public static final class Settings {
         private final String url;
         private final String apiKey;
         private final Set<String> eventTypes;
+        private final boolean subscribe;
         private final boolean reconnect;
 
-        public Settings(String url, String apiKey, List<? extends String> eventTypes, boolean reconnect) {
+        public Settings(String url, String apiKey, List<? extends String> eventTypes, boolean subscribe,
+            boolean reconnect) {
             this.url = url.trim();
-            this.apiKey = apiKey;
-            this.eventTypes = Collections.unmodifiableSet(new HashSet<>(eventTypes));
+            this.apiKey = apiKey.trim();
+            this.eventTypes = Collections.unmodifiableSet(new LinkedHashSet<>(eventTypes));
+            this.subscribe = subscribe;
             this.reconnect = reconnect;
         }
 
@@ -132,8 +137,27 @@ public abstract class WsReloader {
     /** 关闭底层连接。可安全地多次调用。 */
     protected abstract void abort();
 
-    /** 连接（或重连）成功时调用，重置退避计数。 */
-    protected final synchronized void onConnected() {
+    /** 每次握手后都要重新订阅。省略 events 表示订阅全部事件。 */
+    protected final synchronized void onConnected(Consumer<String> sendText) {
+        if (this.closed) {
+            return;
+        }
+        if (!this.settings.subscribe) {
+            this.resetReconnectDelay();
+            return;
+        }
+        JsonObject message = new JsonObject();
+        message.addProperty("type", "subscribe");
+        if (!this.settings.eventTypes.isEmpty()) {
+            JsonArray events = new JsonArray();
+            this.settings.eventTypes.forEach(events::add);
+            message.add("events", events);
+        }
+        sendText.accept(message.toString());
+    }
+
+    /** 启用订阅时，握手后仍可能发送失败，只有写入成功才重置退避。 */
+    protected final synchronized void resetReconnectDelay() {
         this.reconnectAttempt = 0;
     }
 
@@ -168,7 +192,10 @@ public abstract class WsReloader {
     }
 
     /** 处理一条文本消息：匹配事件类型时触发一次刷新。 */
-    protected final void handleMessage(String message) {
+    protected final synchronized void handleMessage(String message) {
+        if (this.closed) {
+            return;
+        }
         String eventType = WsReloader.extractEventType(message);
         if (eventType == null) {
             return;
@@ -197,10 +224,22 @@ public abstract class WsReloader {
             }
             JsonObject object = parsed.getAsJsonObject();
             JsonElement type = object.get("type");
-            if (type == null) {
-                type = object.get("event");
+            JsonElement event = object.get("event");
+            if (type != null && type.isJsonPrimitive()) {
+                String name = type.getAsString();
+                if ("subscribed".equals(name) || "pong".equals(name)) {
+                    return null;
+                }
+                if ("error".equals(name)) {
+                    WsReloader.LOGGER.warn("Whitelist WebSocket server reported an error");
+                    return null;
+                }
+                if ("event".equals(name) && event != null && event.isJsonPrimitive()) {
+                    return event.getAsString();
+                }
+                return name;
             }
-            return type != null && type.isJsonPrimitive() ? type.getAsString() : trimmed;
+            return event != null && event.isJsonPrimitive() ? event.getAsString() : trimmed;
         } catch (JsonParseException e) {
             WsReloader.LOGGER.debug("Treating a non-JSON WebSocket event as text: {}", e.getMessage());
             return trimmed;

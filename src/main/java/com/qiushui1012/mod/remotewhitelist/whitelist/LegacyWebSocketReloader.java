@@ -7,6 +7,7 @@
 //$$
 //$$ import io.netty.bootstrap.Bootstrap;
 //$$ import io.netty.channel.Channel;
+//$$ import io.netty.channel.ChannelFuture;
 //$$ import io.netty.channel.ChannelHandlerContext;
 //$$ import io.netty.channel.ChannelInitializer;
 //$$ import io.netty.channel.ChannelPipeline;
@@ -23,14 +24,13 @@
 //$$ import io.netty.handler.codec.http.websocketx.WebSocketClientHandshakerFactory;
 //$$ import io.netty.handler.codec.http.websocketx.WebSocketClientProtocolHandler;
 //$$ import io.netty.handler.codec.http.websocketx.WebSocketFrame;
+//$$ import io.netty.handler.codec.http.websocketx.WebSocketFrameAggregator;
 //$$ import io.netty.handler.codec.http.websocketx.WebSocketVersion;
 //$$ import io.netty.handler.ssl.SslContext;
 //$$ import io.netty.handler.ssl.SslContextBuilder;
 //$$
 //$$ /** Java 8 使用游戏自带的 Netty，避免额外打包 WebSocket 客户端。 */
 //$$ final class LegacyWebSocketReloader extends WsReloader {
-//$$
-//$$     private static final int MAX_FRAME_PAYLOAD = 65536;
 //$$
 //$$     private final EventLoopGroup group = new NioEventLoopGroup(1);
 //$$
@@ -50,9 +50,10 @@
 //$$         String apiKey = this.apiKey();
 //$$         if (!apiKey.isEmpty()) {
 //$$             headers.set("Authorization", "Bearer " + apiKey);
+//$$             headers.set("X-API-Key", apiKey);
 //$$         }
 //$$         WebSocketClientHandshaker handshaker = WebSocketClientHandshakerFactory.newHandshaker(
-//$$             uri, WebSocketVersion.V13, null, true, headers, LegacyWebSocketReloader.MAX_FRAME_PAYLOAD);
+//$$             uri, WebSocketVersion.V13, null, true, headers, WsReloader.MAX_MESSAGE_BYTES);
 //$$         final SslContext sslContext = ssl ? SslContextBuilder.forClient().build() : null;
 //$$         Bootstrap bootstrap = new Bootstrap()
 //$$             .group(this.group)
@@ -65,13 +66,22 @@
 //$$                         pipeline.addLast(sslContext.newHandler(socketChannel.alloc(), host, port));
 //$$                     }
 //$$                     pipeline.addLast(new HttpClientCodec());
-//$$                     pipeline.addLast(new HttpObjectAggregator(LegacyWebSocketReloader.MAX_FRAME_PAYLOAD));
+//$$                     pipeline.addLast(new HttpObjectAggregator(WsReloader.MAX_MESSAGE_BYTES));
 //$$                     pipeline.addLast(new WebSocketClientProtocolHandler(handshaker));
+//$$                     pipeline.addLast(new WebSocketFrameAggregator(WsReloader.MAX_MESSAGE_BYTES));
 //$$                     pipeline.addLast(new FrameHandler());
 //$$                 }
 //$$             });
 //$$         LegacyWebSocketReloader.LOGGER.info("Connecting to WebSocket {}", host);
-//$$         this.channel = bootstrap.connect(host, port).sync().channel();
+//$$         ChannelFuture connection;
+//$$         synchronized (this) {
+//$$             if (this.isClosed()) {
+//$$                 return;
+//$$             }
+//$$             connection = bootstrap.connect(host, port);
+//$$             this.channel = connection.channel();
+//$$         }
+//$$         connection.sync();
 //$$     }
 //$$
 //$$     @Override
@@ -96,7 +106,15 @@
 //$$         @Override
 //$$         public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
 //$$             if (evt == WebSocketClientProtocolHandler.ClientHandshakeStateEvent.HANDSHAKE_COMPLETE) {
-//$$                 LegacyWebSocketReloader.this.onConnected();
+//$$                 LegacyWebSocketReloader.this.onConnected(message -> ctx.writeAndFlush(new TextWebSocketFrame(message))
+//$$                     .addListener(future -> {
+//$$                         if (future.isSuccess()) {
+//$$                             LegacyWebSocketReloader.this.resetReconnectDelay();
+//$$                         } else {
+//$$                             LegacyWebSocketReloader.LOGGER.warn("Failed to subscribe to WebSocket", future.cause());
+//$$                             ctx.close();
+//$$                         }
+//$$                     }));
 //$$                 LegacyWebSocketReloader.LOGGER.info(
 //$$                     "Connected to whitelist WebSocket");
 //$$             }
