@@ -10,27 +10,21 @@ final boolean fabricLike = modPlatform == "fabric" || modPlatform == "quilt"
 final boolean forgeLike = modPlatform == "forge" || modPlatform == "neoforge"
 final String modId = project.parent.property("mod.id")
 
-// Per-era Java levels and resource pack format. These must be computed before the
-// preprocessor is configured: the JAVA var decides which Java-8-only fallbacks get
-// compiled, and it cannot be read off the `java` extension because Gradle resolves that
-// against the JVM running the build rather than the era toolchain.
-//   26.x            -> toolchain 25, bytecode 25, pack format 121.0
-//   1.21.9+         -> toolchain 21, bytecode 21, pack format 94.1
-//   1.21~1.21.8     -> toolchain 21, bytecode 21, pack format 81
-//   1.20.5/1.20.6   -> toolchain 21, bytecode 21, pack format 32
-//   1.20.2/1.20.4   -> toolchain 17, bytecode 17, pack format 18/22
-//   1.18.2/1.19.4   -> toolchain 17, bytecode 17, pack format 8/13
-//   1.17.x          -> toolchain 17, bytecode 16, pack format 7
-//   1.14-1.16       -> toolchain 8,  bytecode 8,  pack format 4/5/6
+// 预处理器按目标字节码版本选择 WebSocket 实现，运行 Gradle 的 JDK 可能与目标不同。
 final int javaToolchain = mcVersion >= 26_00_00 ? 25 : mcVersion > 1_20_04 ? 21 : mcVersion > 1_16_05 ? 17 : 8
 final int javaRelease = mcVersion >= 26_00_00 ? 25 : mcVersion > 1_20_04 ? 21 : mcVersion > 1_17_01 ? 17
     : mcVersion > 1_16_05 ? 16 : 8
-// pack.mcmeta 的版本声明。
-// 1.21.9 起改用 min_format/max_format，且必须写成 [主版本, 次版本] 列表；这里取数据包
-// 格式（它的下限 81 高于资源包的 64，两种 codec 都能通过），与 NeoForge 自身 jar 一致。
+// 旧版 Mixin 只识别到 JAVA_14 或 JAVA_18。声明更高的级别会使加载器拒绝整份配置。
+final int mixinCompatibilityLevel = Math.min(javaRelease, mcVersion <= 1_16_05 ? 14 : mcVersion <= 1_20_06 ? 18 : javaRelease)
+// 只有 NeoForge 20.4 使用旧文件名 mods.toml 和新的 type 字段。
+final String dependencyRequirementField =
+    modPlatform == "neoforge" && mcVersion == 1_20_04 ? 'type = "required"' : "mandatory = true"
+
+// 1.21.9 起数据包格式需要同时声明主版本和次版本。
 final Map<Integer, String> packFormatFieldsByVersion = [
     (1_21_11): "\"min_format\": [94, 1],\n    \"max_format\": [94, 1]",
-    (26_03_00): "\"min_format\": [121, 0],\n    \"max_format\": [121, 0]"
+    (26_03_00): "\"min_format\": [121, 0],\n    \"max_format\": [121, 0]",
+    (26_04_01): "\"min_format\": [129, 0],\n    \"max_format\": [129, 0]"
 ]
 final Map<Integer, Integer> packFormatsByVersion = [
     (1_14_04): 4, (1_15_02): 5, (1_16_05): 6, (1_17_01): 7, (1_18_02): 8,
@@ -253,24 +247,26 @@ tasks.withType(JavaCompile).configureEach { JavaCompile task ->
 }
 
 processResources {
-    inputs.property("minecraft_dependency", project.property("dependencies.minecraft_dependency"))
-    inputs.property("mod_id", project.parent.property("mod.id"))
-    inputs.property("mod_name", project.parent.property("mod.name"))
-    inputs.property("mod_description", project.parent.property("mod.description"))
-    inputs.property("mod_homepage", project.parent.property("mod.homepage"))
-    inputs.property("mod_license", project.parent.property("mod.license"))
-    inputs.property("mod_authors", project.parent.property("mod.authors"))
-    inputs.property("mod_sources", project.parent.property("mod.sources"))
-    inputs.property("mod_version", project.getVersion(this.project.parent))
-    inputs.property("java_version", javaRelease)
-    inputs.property("pack_format_fields", packFormatFields)
-    inputs.property("loader_id", modPlatform == "neoforge" ? "neoforge" : "forge")
-    inputs.property("fabric_api_id", fabricApiId)
+    def resourceProperties = [
+        minecraft_dependency         : project.property("dependencies.minecraft_dependency"),
+        mod_id                       : modId,
+        mod_name                     : project.parent.property("mod.name"),
+        mod_description              : project.parent.property("mod.description"),
+        mod_homepage                 : project.parent.property("mod.homepage"),
+        mod_license                  : project.parent.property("mod.license"),
+        mod_authors                  : project.parent.property("mod.authors"),
+        mod_sources                  : project.parent.property("mod.sources"),
+        mod_version                  : project.getVersion(this.project.parent),
+        java_version                 : javaRelease,
+        mixin_compatibility_level    : mixinCompatibilityLevel,
+        dependency_requirement_field : dependencyRequirementField,
+        pack_format_fields           : packFormatFields,
+        loader_id                    : modPlatform == "neoforge" ? "neoforge" : "forge",
+        fabric_api_id                : fabricApiId
+    ]
+    inputs.properties(resourceProperties)
 
-    // Per-platform metadata files. The repo's single shared src/main/resources contains
-    // fabric.mod.json (for Fabric), META-INF/mods.toml (Forge + NeoForge < 1.20.5) and
-    // META-INF/neoforge.mods.toml (NeoForge >= 1.20.5 + 26.x). Keep only the files for the
-    // current platform.
+    // 加载器通过元数据文件名识别模组，混入其他平台的文件会导致错误识别。
     def platformsFor = { String file, List<String> platforms ->
         if (!platforms.contains(modPlatform)) {
             exclude(file)
@@ -280,43 +276,15 @@ processResources {
     platformsFor("META-INF/mods.toml", ["forge"] + (modPlatform == "neoforge" && mcVersion < 1_20_05 ? ["neoforge"] : []))
     platformsFor("META-INF/neoforge.mods.toml", modPlatform == "neoforge" && mcVersion >= 1_20_05 ? ["neoforge"] : [])
 
-    def expandProps = {
-        [
-            "minecraft_dependency" : inputs.properties.get("minecraft_dependency"),
-            "mod_id"               : inputs.properties.get("mod_id"),
-            "mod_name"             : inputs.properties.get("mod_name"),
-            "mod_description"      : inputs.properties.get("mod_description"),
-            "mod_homepage"         : inputs.properties.get("mod_homepage"),
-            "mod_license"          : inputs.properties.get("mod_license"),
-            "mod_authors"          : inputs.properties.get("mod_authors"),
-            "mod_sources"          : inputs.properties.get("mod_sources"),
-            "mod_version"          : inputs.properties.get("mod_version"),
-            "java_version"         : inputs.properties.get("java_version"),
-            "pack_format_fields"   : inputs.properties.get("pack_format_fields"),
-            "loader_id"            : inputs.properties.get("loader_id"),
-            "fabric_api_id"        : inputs.properties.get("fabric_api_id")
-        ]
-    }
-    filesMatching("META-INF/neoforge.mods.toml") {
-        expand(expandProps())
-    }
-    filesMatching("META-INF/mods.toml") {
-        expand(expandProps())
-    }
-    filesMatching("fabric.mod.json") {
-        expand(expandProps())
+    filesMatching(["META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json", "pack.mcmeta"]) {
+        expand(resourceProperties)
     }
     filesMatching("${modId}.mixins.json") {
-        // 26.x ships unobfuscated, so no refmap is generated for it and the config must not
-        // reference one. The key is filtered out line-wise rather than templated, so the
-        // file stays valid JSON for the remapped nodes.
+        // 26 系列使用未混淆的游戏名称，引用不存在的重映射文件会触发加载警告。
         if (unobfuscated) {
             filter { String line -> line.contains('"refmap"') ? null : line }
         }
-        expand(expandProps())
-    }
-    filesMatching("pack.mcmeta") {
-        expand(expandProps())
+        expand(resourceProperties)
     }
 
     from "${rootDir}/LICENSE"

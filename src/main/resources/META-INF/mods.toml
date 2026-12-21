@@ -16,14 +16,14 @@ description = '''${mod_description}'''
 
 [[dependencies."${mod_id}"]]
 modId = "${loader_id}"
-mandatory = true
+${dependency_requirement_field}
 versionRange = "[1,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies."${mod_id}"]]
 modId = "minecraft"
-mandatory = true
+${dependency_requirement_field}
 versionRange = "${minecraft_dependency}"
 ordering = "NONE"
 side = "BOTH"
