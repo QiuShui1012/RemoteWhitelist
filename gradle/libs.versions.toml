@@ -1,8 +1,6 @@
 [versions]
 
-# 钉住具体构建号而不是 1.17-SNAPSHOT：快照会随上游 dev/1.17 分支移动（本机缓存里先后出现过
-# 1.17.491 与 1.17.493），1.17.493 是 1.17 这条线当前最新的构建。
-architectury-loom = "1.17.493"
+architectury-loom = "1.17.495"
 preprocessor = "6e03109070"
 
 [plugins]

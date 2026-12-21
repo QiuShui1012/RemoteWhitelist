@@ -100,8 +100,7 @@ public final class RemoteWhitelist {
 
     /** 注册 {@code /remotewhitelist reload|status|query}。 */
     public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        // 1.21.9 起权限判定收 PermissionCheck，旧版本的等价写法见 {@link #adminPermission()}。
-        Predicate<CommandSourceStack> admin = Commands.hasPermission(Commands.LEVEL_ADMINS);
+        Predicate<CommandSourceStack> admin = RemoteWhitelist.adminPermission();
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
                 .requires(admin)
@@ -155,17 +154,12 @@ public final class RemoteWhitelist {
         return 1;
     }
 
-    /**
-     * pattern 定义：{@code Commands.hasPermission(Commands.LEVEL_ADMINS)} 在旧版本上的等价写法。
-     *
-     * <p>1.21.9 起权限判定收 {@code PermissionCheck}，返回可直接使用的
-     * {@code Predicate}；更早的版本收 int 权限等级，且要自己包一层 lambda 取
-     * {@code CommandSourceStack}。</p>
-     */
-    @Pattern
+    // 26.4 将权限常量移到 CommandPermissionLevels，1.21.9 之前由命令源检查整数等级。
     private static Predicate<CommandSourceStack> adminPermission() {
-        //#if MC >= 1_21_09
-        return Commands.hasPermission(Commands.LEVEL_ADMINS);
+        //#if MC >= 26_04_00
+        return Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_ADMINS);
+        //#elseif MC >= 1_21_09
+        //$$ return Commands.hasPermission(Commands.LEVEL_ADMINS);
         //#elseif MC >= 1_17_01
         //$$ return source -> source.hasPermission(Commands.LEVEL_ADMINS);
         //#else

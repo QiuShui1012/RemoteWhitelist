@@ -7,15 +7,7 @@ plugins {
 preprocess {
     strictExtraMappings = true
 
-    // ------------------------------------------------------------------
-    // 版本图（preprocessor node 图）
-    //
-    // 每个节点 = 一个 (MC 行, loader) 构建目标；MC 行内只保留该行的最终小版本
-    // （1.14.4 / 1.15.2 / 1.16.5 / ... / 1.20.6），每个 jar 通过元数据里的
-    // MC 版本范围声明覆盖整个 MC 行。
-    // ------------------------------------------------------------------
-
-    // ---- Fabric: 1.14.4 .. 1.20.6（每行最终版）+ 1.21.8 / 1.21.11 / 26.3 ----
+    // 节点名标识构建目标，预处理器使用实际编译版本判断 API。
     var mc11404_fabric = createNode("1.14.4-fabric", 1_14_04, 'mojang')
     var mc11502_fabric = createNode("1.15.2-fabric", 1_15_02, 'mojang')
     var mc11605_fabric = createNode("1.16.5-fabric", 1_16_05, 'mojang')
@@ -26,6 +18,7 @@ preprocess {
     var mc12108_fabric = createNode("1.21.8-fabric", 1_21_08, 'mojang')
     var mc12111_fabric = createNode("1.21.11-fabric", 1_21_11, 'mojang')
     var mc260300_fabric = createNode("26.3-fabric", 26_03_00, null)
+    var mc260401_fabric = createNode("26.4.1-fabric", 26_04_01, null)
 
     // ---- Forge: 1.14.4 .. 1.20.6（每行最终版） ----
     var mc11404_forge = createNode("1.14.4-forge", 1_14_04, 'mojang')
@@ -43,10 +36,9 @@ preprocess {
     var mc12108_neoforge = createNode("1.21.8-neoforge", 1_21_08, 'mojang')
     var mc12111_neoforge = createNode("1.21.11-neoforge", 1_21_11, 'mojang')
     var mc260300_neoforge = createNode("26.3-neoforge", 26_03_00, null)
+    var mc260401_neoforge = createNode("26.4.1-neoforge", 26_04_01, null)
 
-    // ---- Fabric 链（同一 loader 沿 MC 行升序） ----
-    // 1.20.6-fabric 是 fabric 平台文件（入口 / 配置 / fabric.mod.json）的提供者，
-    // 新旧两侧都从它派生：1.19.4…1.14.4 往下，1.21.8…26.3 也往下（兄弟节点）。
+    // 新旧 Fabric 目标都从 1.20.6 继承平台入口和配置。
     mc11404_fabric.link(mc11502_fabric, null)
     mc11502_fabric.link(mc11605_fabric, null)
     mc11605_fabric.link(mc11701_fabric, null)
@@ -56,6 +48,7 @@ preprocess {
     mc12108_fabric.link(mc12006_fabric, null)
     mc12111_fabric.link(mc12108_fabric, null)
     mc260300_fabric.link(mc12111_fabric, null)
+    mc260401_fabric.link(mc260300_fabric, null)
 
     // ---- Forge 链 ----
     mc11404_forge.link(mc11502_forge, null)
@@ -65,20 +58,14 @@ preprocess {
     mc11802_forge.link(mc11904_forge, null)
     mc11904_forge.link(mc12006_forge, null)
 
-    // ---- NeoForge 链：1.20.2 -> 1.20.4 -> 1.20.6 -> 1.21.8 -> 1.21.11 -> 26.3 ----
     mc12002_neoforge.link(mc12004_neoforge, null)
     mc12004_neoforge.link(mc12006_neoforge, null)
     mc12006_neoforge.link(mc12108_neoforge, null)
     mc12108_neoforge.link(mc12111_neoforge, null)
     mc12111_neoforge.link(mc260300_neoforge, null)
+    mc260300_neoforge.link(mc260401_neoforge, null)
 
-    // ---- 同 MC 行跨 loader 链（让预处理器共享“同版本不同平台”的源码演进） ----
-    // 整张图是一棵树，三条 loader 链在 1.20.6 行汇合，各自向新版本延伸：
-    // fabric-1.14.4 -> ... -> fabric-1.20.6 -> { fabric-1.21.8 -> fabric-1.21.11 -> fabric-26.3
-    // forge-1.14.4  -> ... -> forge-1.20.6   -> neoforge-1.20.6
-    // neoforge-1.20.2 -> ... -> neoforge-1.20.6 -> 1.21.8-neoforge -> 1.21.11-neoforge -> 26.3-neoforge }
-    // 箭头指向“父节点”（`a.link(b)` 表示 a 继承 b），因此 mainProject 是根，
-    // 任何节点都能沿唯一的父链向上推导，且不会成环。
+    // 三个平台在 1.20.6 汇合，保证每个节点到主工程只有一条继承路径。
     mc12006_fabric.link(mc12006_forge, null)
     mc12006_forge.link(mc12006_neoforge, null)
 
