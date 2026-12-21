@@ -88,7 +88,7 @@ ext {
 
     if (localPropsFile.exists()) {
         Properties p = new Properties()
-        p.load(new FileInputStream(localPropsFile))
+        localPropsFile.withReader("UTF-8") { reader -> p.load(reader) }
         p.each { key, value ->
             ext[key as String] = value
         }
@@ -126,19 +126,16 @@ tasks.register("genLocalProperties") {
         File localPropsFile = file("${rootDir}/local.properties")
 
         if (localPropsFile.exists()) {
-            throw new IllegalStateException("local.properties file already generated. If you want to regenerate it, please delete it manually first")
-        } else {
-            BufferedWriter bufferedWriter = new BufferedWriter(new FileWriter(localPropsFile))
-            bufferedWriter.writeLine("# Build environment configurations")
-            bufferedWriter.writeLine("ow.build.environment.local=")
-            bufferedWriter.writeLine("ow.build.environment.buildType=")
-            bufferedWriter.writeLine("ow.game.window.width=")
-            bufferedWriter.writeLine("ow.game.window.height=")
-            bufferedWriter.writeLine("ow.game.window.username=")
-            bufferedWriter.close()
-
-            project.getLogger().info("local.properties generated successfully!")
+            throw new IllegalStateException("配置文件已存在：${localPropsFile.absolutePath}")
         }
+        localPropsFile.withWriter("UTF-8") { writer ->
+            writer.writeLine("ow.build.environment.local=")
+            writer.writeLine("ow.build.environment.buildType=")
+            writer.writeLine("ow.game.window.width=")
+            writer.writeLine("ow.game.window.height=")
+            writer.writeLine("ow.game.window.username=")
+        }
+        project.getLogger().info("已生成本地配置：${localPropsFile.absolutePath}")
     }
 }
 
