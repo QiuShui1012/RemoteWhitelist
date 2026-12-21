@@ -34,6 +34,7 @@ final class Config {
     private static final int MAX_LOOKUP_RETRIES = 100;
     private static final String DEFAULT_WS_URL = "";
     private static final String DEFAULT_WS_API_KEY = "";
+    private static final boolean DEFAULT_WS_SUBSCRIBE = true;
     private static final boolean DEFAULT_WS_RECONNECT = true;
 
     private static volatile RemoteWhitelistConfig current = Config.defaults();
@@ -81,6 +82,7 @@ final class Config {
                     Config.string(root, "wsUrl", Config.DEFAULT_WS_URL),
                     Config.string(root, "wsApiKey", Config.DEFAULT_WS_API_KEY),
                     Config.stringList(root, "wsEventTypes"),
+                    Config.bool(root, "wsSubscribe", Config.DEFAULT_WS_SUBSCRIBE),
                     Config.bool(root, "wsReconnect", Config.DEFAULT_WS_RECONNECT)));
         } catch (IOException | JsonParseException | IllegalStateException e) {
             Config.LOGGER.warn("Failed to read {}: {}", path, e.getClass().getSimpleName());
@@ -104,6 +106,7 @@ final class Config {
                 Config.DEFAULT_WS_URL,
                 Config.DEFAULT_WS_API_KEY,
                 Collections.emptyList(),
+                Config.DEFAULT_WS_SUBSCRIBE,
                 Config.DEFAULT_WS_RECONNECT));
     }
 
@@ -117,6 +120,7 @@ final class Config {
         root.addProperty("wsUrl", Config.DEFAULT_WS_URL);
         root.addProperty("wsApiKey", Config.DEFAULT_WS_API_KEY);
         root.add("wsEventTypes", new JsonArray());
+        root.addProperty("wsSubscribe", Config.DEFAULT_WS_SUBSCRIBE);
         root.addProperty("wsReconnect", Config.DEFAULT_WS_RECONNECT);
         try {
             Path parent = path.getParent();

@@ -54,15 +54,19 @@ final class Config {
 
     private static final ModConfigSpec.ConfigValue<String> WS_API_KEY = Config.BUILDER
         .comment(
-            "可选的 API Key。设置后连接时以 Authorization: Bearer <key> 头发送。")
+            "设置后使用 Authorization: Bearer <key> 和 X-API-Key: <key> 两个请求头。")
         .define("wsApiKey", "");
 
     private static final ModConfigSpec.ConfigValue<List<? extends String>> WS_EVENT_TYPES = Config.BUILDER
         .comment(
-            "需要触发重新拉取的事件类型列表。每条消息若为 JSON，则取 type 字段",
-            "（没有 type 时取 event 字段）作为事件类型；纯文本则整条作为事件类型。",
-            "列表为空时，收到任意消息都触发重新拉取。")
+            "只在收到指定类型的事件时刷新。列表为空时接收所有业务事件。",
+            "JSON 消息取 type；type 为 event 或缺失时取 event 字段。纯文本使用整条消息。",
+            "忽略 subscribed、pong 和 error 控制消息。")
         .defineList("wsEventTypes", Collections.<String>emptyList(), element -> element instanceof String);
+
+    private static final ModConfigSpec.BooleanValue WS_SUBSCRIBE = Config.BUILDER
+        .comment("连接成功后发送 subscribe 消息。服务端直接推送事件时可关闭。")
+        .define("wsSubscribe", true);
 
     private static final ModConfigSpec.BooleanValue WS_RECONNECT = Config.BUILDER
         .comment(
@@ -94,6 +98,7 @@ final class Config {
                 Config.WS_URL.get(),
                 Config.WS_API_KEY.get(),
                 Config.WS_EVENT_TYPES.get(),
+                Config.WS_SUBSCRIBE.get(),
                 Config.WS_RECONNECT.get()));
     }
 }

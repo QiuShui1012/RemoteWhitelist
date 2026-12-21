@@ -1,7 +1,7 @@
 package com.qiushui1012.mod.remotewhitelist;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.qiushui1012.mod.remotewhitelist.util.Pattern;
 import com.qiushui1012.mod.remotewhitelist.whitelist.AuthlibUuidLookup;
@@ -87,6 +87,12 @@ public final class RemoteWhitelist {
     /** 注册 {@code /remotewhitelist reload|status|query}。 */
     static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         Predicate<CommandSourceStack> admin = RemoteWhitelist.adminPermission();
+        // 26.4 起，服务端在构建命令树时要求参数实现 SerializableArgument。
+        //#if MC >= 26_04_00
+        ArgumentType<String> player = net.minecraft.commands.arguments.StringArgument.word();
+        //#else
+        //$$ ArgumentType<String> player = com.mojang.brigadier.arguments.StringArgumentType.word();
+        //#endif
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
                 .requires(admin)
@@ -96,7 +102,7 @@ public final class RemoteWhitelist {
                 .executes(RemoteWhitelist::status))
             .then(Commands.literal("query")
                 .requires(admin)
-                .then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("player", player)
                     .executes(RemoteWhitelist::query))));
     }
 
@@ -132,7 +138,7 @@ public final class RemoteWhitelist {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
         }
-        String name = StringArgumentType.getString(context, "player");
+        String name = context.getArgument("player", String.class);
         RemoteWhitelistStore store = current.store();
         boolean onRemote = store.containsPlayerName(name);
         RemoteWhitelist.sendSuccess(context,
