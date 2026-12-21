@@ -2,6 +2,16 @@
 
 RemoteWhitelist 让 Minecraft 服务器通过 HTTP 获取远程白名单，并可在收到 WebSocket 事件时刷新名单。开启原版白名单后，玩家通过原版或远程白名单中的任意一项检查即可登录。
 
+## Forge 和 NeoForge 配置迁移
+
+所有 Forge 和 NeoForge 版本都从服务器实例的 `config/remotewhitelist-server.toml` 读取白名单配置。加载器不会将这份配置同步给客户端。同一实例下的所有存档共用一份配置。Fabric 继续使用 `config/remotewhitelist.json`。
+
+从旧版升级时，请在首次启动前停服并备份配置。模组不会自动迁移存档中的文件。
+
+1. 检查 `<存档目录>/serverconfig/remotewhitelist-server.toml`。如果该文件存在，请将它移到实例的 `config/` 目录并保留文件名。目标文件已存在时，请手动合并所需设置，避免覆盖。仅有实例配置的服务器无需移动文件。
+2. 如果旧版曾使用 `wsApiKey`，请在 WebSocket 服务端撤销旧密钥，将新密钥只写入实例配置，并清理旧存档和配置模板中的密钥。旧版可能已在玩家登录时同步过该值。
+3. 启动服务器，使用 `/remotewhitelist status` 确认白名单刷新成功。`/remotewhitelist reload` 只会重新拉取名单，修改配置后需要重启服务器。
+
 ## 构建
 
 [构建矩阵](settings.json) 列出各加载器的构建目标。[主工程](versions/mainProject) 使用 [共享源码](src/main/java)，其他目标通过[版本图](build.gradle)继承源码和平台专用文件。每个目标的 `gradle.properties` 分别定义编译所用的游戏版本与运行时兼容范围。

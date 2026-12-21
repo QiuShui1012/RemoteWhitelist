@@ -22,7 +22,8 @@ public final class RemoteWhitelistMod {
         //#if MC < 1_15_02
         //$$ RemoteWhitelistMod.warnIfMixinMissing();
         //#endif
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, Config.spec());
+        // SERVER 配置会在登录时把 wsApiKey 一并发送给客户端。
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, Config.spec(), "remotewhitelist-server.toml");
         MinecraftForge.EVENT_BUS.register(this);
     }
 

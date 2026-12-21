@@ -14,19 +14,20 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 public final class RemoteWhitelistMod {
 
     public RemoteWhitelistMod(FMLModContainer container) {
+        // 配置包含 wsApiKey，必须使用不向客户端同步的实例配置，并保留原文件名。
+        String fileName = "remotewhitelist-server.toml";
         //#if MC >= 26_00_00
-        container.registerConfig(RemoteWhitelistMod.configType(), Config.spec(), "remotewhitelist-server.toml");
+        container.registerConfig(RemoteWhitelistMod.configType(), Config.spec(), fileName);
         //#elseif MC >= 1_20_06
-        //$$ container.registerConfig(ModConfig.Type.SERVER, Config.spec());
+        //$$ container.registerConfig(ModConfig.Type.COMMON, Config.spec(), fileName);
         //#else
-        //$$ net.neoforged.fml.ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, Config.spec());
+        //$$ net.neoforged.fml.ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, Config.spec(), fileName);
         //#endif
         NeoForge.EVENT_BUS.register(this);
     }
 
     //#if MC >= 26_00_00
-    // 同一构件覆盖 26.1 至 26.3，实例配置从 COMMON 改名为 LOCAL。
-    // 配置包含 wsApiKey，必须选择不向客户端同步的类型。
+    // 26.3 构件还支持 26.1 和 26.2，这些版本的实例配置名为 COMMON，26.3 起名为 LOCAL。
     private static ModConfig.Type configType() {
         for (ModConfig.Type type : ModConfig.Type.values()) {
             String name = type.name();
