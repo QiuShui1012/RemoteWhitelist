@@ -1,4 +1,5 @@
 //#if JAVA >= 11
+
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
 import java.net.URI;

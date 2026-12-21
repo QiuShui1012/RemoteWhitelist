@@ -35,11 +35,11 @@ import com.qiushui1012.mod.remotewhitelist.util.Uuids;
  *
  * <p>示例：</p>
  * <pre>
- * format  [{"name":"<name>","uuid":"<uuid>"}]
+ * format  [{"name":"&lt;name&gt;","uuid":"&lt;uuid&gt;"}]
  * data    [{"name":"Alice","uuid":"3c8c..."}]
  * result  根列表每个元素对应一条含两个字段的记录
  *
- * format  {"minecraft_ids":["<name>"]}
+ * format  {"minecraft_ids":["&lt;name&gt;"]}
  * data    {"minecraft_ids":["Alice","Bob"]}
  * result  得到 "Alice" 和 "Bob" 两条无 uuid 的记录（之后向 Mojang 解析）
  * </pre>
