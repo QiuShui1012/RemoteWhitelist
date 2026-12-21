@@ -37,7 +37,7 @@ jobs:
     with:
       mod_name: "${{ needs.setup.outputs.mod_name }}"
       versions: "${{ needs.setup.outputs.versions }}"
-      version_type: beta
+      version_type: alpha
 
   checkstyle:
     name: Check Style
@@ -67,4 +67,4 @@ jobs:
       - name: Check Style
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: java -jar checkstyle.jar -c style.xml -f xml src | reviewdog -f=checkstyle -name="Checkstyle" -reporter=github-pr-review -fail-level=any
+        run: java -jar checkstyle.jar -c style.xml -f xml src versions/*/src | reviewdog -f=checkstyle -name="Checkstyle" -reporter=github-pr-review -fail-level=any

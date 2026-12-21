@@ -1,33 +1,36 @@
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.server.MinecraftServer;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
- * 由原版服务端 authlib 服务支撑的 {@link UuidLookup}。
- *
- * <p>1.21.x 上服务端的 {@code GameProfileCache} 会在后台执行器里通过游戏资料库解析
- * 未知名字；26.x 上则直接查询资料库。两者都复用服务端自身的缓存，而不是单独向
- * Mojang 发起 HTTP 请求。某个名字解析失败时按构造参数重试若干次（默认由配置
- * {@code lookupRetries} 决定）。</p>
+ * 用服务器的 authlib 资料库查询玩家 UUID。失败时按 {@code lookupRetries} 限制重试次数。
+ * 1.20 起查询不再接收 {@code Agent}，1.21.9 起成功回调直接提供玩家名和 UUID。
  */
 public final class AuthlibUuidLookup implements UuidLookup {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(AuthlibUuidLookup.class);
+    private static final Logger LOGGER = LogManager.getLogger(AuthlibUuidLookup.class);
 
     private final MinecraftServer server;
     private final int retries;
     private final Map<String, Boolean> absent = new ConcurrentHashMap<>();
 
+    /**
+     * 创建服务端资料库解析器。
+     *
+     * @param server 提供资料库的 Minecraft 服务端
+     * @param retries 每个名字在首次查询失败后的重试次数
+     */
     public AuthlibUuidLookup(MinecraftServer server, int retries) {
         this.server = server;
         this.retries = Math.max(0, retries);
@@ -62,7 +65,7 @@ public final class AuthlibUuidLookup implements UuidLookup {
 
     private Optional<UUID> lookupWithRetries(String name) {
         Optional<UUID> uuid = this.lookup(name);
-        for (int attempt = 1; uuid.isEmpty() && attempt <= this.retries; attempt++) {
+        for (int attempt = 1; !uuid.isPresent() && attempt <= this.retries; attempt++) {
             AuthlibUuidLookup.LOGGER.info(
                 "Retrying uuid lookup for player '{}' (attempt {}/{})", name, attempt, this.retries);
             try {
@@ -77,20 +80,14 @@ public final class AuthlibUuidLookup implements UuidLookup {
     }
 
     private Optional<UUID> lookup(String name) {
-        //#if MC < 26_01_02
-        //$$ try {
-        //$$     return Objects.requireNonNull(this.server.getProfileCache()).getAsync(name).join()
-        //$$         .map(com.mojang.authlib.GameProfile::getId);
-        //$$ } catch (RuntimeException e) {
-        //$$     AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
-        //$$     return Optional.empty();
-        //$$ }
-        //#else
+        List<UUID> found = new ArrayList<>();
+        String query = name.toLowerCase(Locale.ROOT);
+        // 1.21.9 起资料库改由 MinecraftServer.services() 提供，GameProfile 也换成了 record。
+        //#if MC >= 1_21_09
         // 资料库会在调用线程上同步应答。
-        java.util.List<UUID> found = new java.util.ArrayList<>();
         com.mojang.authlib.GameProfileRepository repository = this.server.services().profileRepository();
         try {
-            repository.findProfilesByNames(new String[]{name.toLowerCase(java.util.Locale.ROOT)},
+            repository.findProfilesByNames(new String[]{query},
                 new com.mojang.authlib.ProfileLookupCallback() {
                     @Override
                     public void onProfileLookupSucceeded(String profileName, UUID profileId) {
@@ -106,7 +103,46 @@ public final class AuthlibUuidLookup implements UuidLookup {
         } catch (RuntimeException e) {
             AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
         }
-        return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
+        //#elseif MC >= 1_20_02
+        //$$ com.mojang.authlib.GameProfileRepository repository = this.server.getProfileRepository();
+        //$$ try {
+        //$$     repository.findProfilesByNames(new String[]{query},
+        //$$         new com.mojang.authlib.ProfileLookupCallback() {
+        //$$             @Override
+        //$$             public void onProfileLookupSucceeded(com.mojang.authlib.GameProfile profile) {
+        //$$                 found.add(profile.getId());
+        //$$             }
+        //$$
+        //$$             @Override
+        //$$             public void onProfileLookupFailed(String profileName, Exception exception) {
+        //$$                 AuthlibUuidLookup.LOGGER.warn(
+        //$$                     "Profile lookup failed for player '{}': {}", profileName, exception.toString());
+        //$$             }
+        //$$         });
+        //$$ } catch (RuntimeException e) {
+        //$$     AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+        //$$ }
+        //#else
+        //$$ com.mojang.authlib.GameProfileRepository repository = this.server.getProfileRepository();
+        //$$ try {
+        //$$     repository.findProfilesByNames(new String[]{query},
+        //$$         com.mojang.authlib.Agent.MINECRAFT,
+        //$$         new com.mojang.authlib.ProfileLookupCallback() {
+        //$$             @Override
+        //$$             public void onProfileLookupSucceeded(com.mojang.authlib.GameProfile profile) {
+        //$$                 found.add(profile.getId());
+        //$$             }
+        //$$
+        //$$             @Override
+        //$$             public void onProfileLookupFailed(com.mojang.authlib.GameProfile profile, Exception exception) {
+        //$$                 AuthlibUuidLookup.LOGGER.warn(
+        //$$                     "Profile lookup failed for player '{}': {}", name, exception.toString());
+        //$$             }
+        //$$         });
+        //$$ } catch (RuntimeException e) {
+        //$$     AuthlibUuidLookup.LOGGER.warn("Profile lookup threw for player '{}': {}", name, e.toString());
+        //$$ }
         //#endif
+        return found.isEmpty() ? Optional.empty() : Optional.of(found.get(0));
     }
 }

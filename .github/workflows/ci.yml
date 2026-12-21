@@ -30,4 +30,4 @@ jobs:
     with:
       mod_name: "${{ needs.setup.outputs.mod_name }}"
       versions: "${{ needs.setup.outputs.versions }}"
-      version_type: alpha
+      version_type: beta

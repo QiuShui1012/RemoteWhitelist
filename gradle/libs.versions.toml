@@ -1,7 +1,7 @@
 [versions]
 
-architectury-loom = "1.17-SNAPSHOT"
-preprocessor = "1bb95e0810"
+architectury-loom = "1.17.495"
+preprocessor = "6e03109070"
 
 [plugins]
 
