@@ -33,17 +33,10 @@ final Map<Integer, Integer> packFormatsByVersion = [
 final String packFormatFields = packFormatFieldsByVersion.containsKey(mcVersion)
     ? packFormatFieldsByVersion[mcVersion]
     : "\"pack_format\": ${packFormatsByVersion[mcVersion] as int}"
-// fabric-api 聚合包在 1.18.2 之前注册的 mod id 是 fabric，之后改为 fabric-api。
-// fabric.mod.json 依赖的是该 id，写死会导致一侧的依赖校验失败。
+// Fabric API 在 1.18.2 更改了模组标识符，依赖声明要与运行时一致。
 final String fabricApiId = mcVersion >= 1_18_02 ? "fabric-api" : "fabric"
-// Forge 从 1.15.2 起才随游戏提供 Mixin（userdev 配置直到那时才列出 org.spongepowered:mixin）。
-// 1.14.4 的 Forge 事件包里（net/minecraftforge/event/**）没有任何能在原版白名单判定之前介入的
-// 事件：唯一的玩家加入事件是 PlayerEvent.PlayerLoggedInEvent，它在原版已经放行之后才触发，
-// 因此无法扩展“已启用的原版白名单”；FML 那一侧只有服务端生命周期事件。所以该节点仍然用
-// PlayerList mixin，但要求用户额外安装 MixinBootstrap 才能在正式环境启动 Mixin：
-//     https://modrinth.com/mod/mixinbootstrap
-// MixinBootstrap 把 Mixin 做成 ModLauncher 的 transformation service，jar 里既没有 mods.toml
-// 也没有 mcmod.info，因此没有 mod id，无法声明成强制依赖，只能在文档与启动日志里提示。
+// Forge 1.14.4 的登录事件晚于白名单检查，需通过 MixinBootstrap 注入。
+// MixinBootstrap 没有模组标识符，只能在启动时检查。
 final boolean needsMixinBootstrap = modPlatform == "forge" && mcVersion <= 1_14_04
 
 apply plugin: unobfuscated ? 'dev.architectury.loom-no-remap' : 'dev.architectury.loom'
@@ -51,16 +44,8 @@ loom.silentMojangMappingsLicense()
 
 apply plugin: "com.replaymod.preprocess"
 
-// 变通：插件把本节点的 mojang mappings 放进 dependencyScope 配置 preprocess-mojangMappings
-// （canBeResolved = false；Gradle 9 里 role 已锁定，脚本也改不成可解析），却又在自己的
-// mergeDestinationNamedAndMojangMappings 任务里直接解析它，于是“混淆节点继承未混淆节点”
-// （1.21.11-* 继承 26.3-*）在解析任务依赖时就报
-// “Resolving dependency configuration 'preprocess-mojangMappings' is not allowed”。
-// 这里照插件对 incoming 一侧的写法，另建一个可解析配置继承同一组依赖，并把该任务的
-// mojangMappings 输入指过去。
-// 上游已在 dev 分支修好（7973f848 “Fix Mojang mappings resolution for
-// unobfuscated-to-obfuscated preprocessing”，恰好是当前 pin 的直接子提交，只改这一个文件）；
-// 把 preprocessor 换到该提交后，这段就可以删掉。
+// Gradle 9 禁止直接解析依赖声明。跨越混淆边界时，映射合并任务需要单独的可解析配置。
+// 预处理器包含上游修复 7973f848 后可移除此配置。
 def localMojangMappings = configurations.getByName("preprocess-mojangMappings").dependencies.isEmpty()
     ? null
     : configurations.resolvable("preprocessLocalMojangMappings") {
@@ -90,8 +75,7 @@ preprocess {
 repositories {
     mavenLocal()
 
-    // Local-only mirror to work around flaky downloads from the NeoForge CDN.
-    // Only active when the mirror directory exists (never on CI), falls back to remote otherwise.
+    // 本地镜像只在目录存在时生效，持续集成直接使用远程仓库。
     def localMirror = file("${rootDir}/.gradle-local/neoform-mirror")
     if (localMirror.exists()) {
         maven {
@@ -125,43 +109,34 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.property("dependencies.minecraft_version")}"
-    if (!unobfuscated) mappings loom.officialMojangMappings()
+    compileOnly "org.jspecify:jspecify:1.0.0"
+    if (!unobfuscated) {
+        mappings loom.officialMojangMappings()
+    }
 
     switch (modPlatform) {
         case "fabric":
-            // Fabric loader (and, per era, the fabric-api artifact which provides the
-            // lifecycle + command-registration hooks the shared code uses).
-            String fabricApiVersion = project.findProperty("dependencies.fabric_api_version") as String
             String fabricLoader = "net.fabricmc:fabric-loader:${project.property("dependencies.fabric_loader_version")}"
-            String fabricApi = fabricApiVersion != null && !fabricApiVersion.isEmpty()
-                ? "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
-                : null
-            // 26.x 的 Minecraft 是未混淆的，loom-no-remap 不注册 mod* 配置，用普通依赖即可。
+            String fabricApi = "net.fabricmc.fabric-api:fabric-api:${project.property("dependencies.fabric_api_version")}"
+            // 未混淆的游戏使用 loom-no-remap，该插件只注册常规 Java 依赖配置。
             if (unobfuscated) {
                 implementation fabricLoader
-                if (fabricApi != null) implementation fabricApi
+                implementation fabricApi
             } else {
                 modImplementation fabricLoader
-                if (fabricApi != null) modImplementation fabricApi
+                modImplementation fabricApi
             }
-            // Fabric's classpath is just Minecraft's own libraries, and 1.20.5 dropped jsr305
-            // from them. The shared sources use javax.annotation.Nullable throughout, so make
-            // sure the annotation is on the compile classpath regardless of the era.
-            compileOnly "com.google.code.findbugs:jsr305:3.0.2"
             break
 
         case "forge":
             forge "net.minecraftforge:forge:${project.property("dependencies.minecraft_version")}-${project.property("dependencies.forge_version")}"
             if (needsMixinBootstrap) {
-                // 这个 era 的 Forge 自身不带 Mixin，运行时由 MixinBootstrap 提供；编译期用
-                // Forge maven 上的同一份 API，注解处理器照常生成 refmap。
+                // 运行时由 MixinBootstrap 提供，编译时仍须生成映射文件。
                 compileOnly "org.spongepowered:mixin:0.8.5"
             }
             break
 
         case "neoforge":
-            // Loom's NeoForge dependency provider only looks at the `neoForge` configuration,
-            // including for the unobfuscated 26.x line where no remapping happens.
             neoForge "net.neoforged:neoforge:${project.property("dependencies.neoforge_version")}"
             break
     }
@@ -182,8 +157,7 @@ loom {
         }
     }
 
-    // 1.14.4 的 Forge 不认识 --mixin.config（它没有 mixin），而 loom 会把这一项塞进运行参数，
-    // 导致开发服务器直接以 joptsimple.UnrecognizedOptionException 启动失败。
+    // Forge 1.14.4 不支持由 Loom 添加的 --mixin.config 参数。
     if (modPlatform == "forge" && !needsMixinBootstrap) {
         forge {
             mixinConfig("${modId}.mixins.json")
@@ -202,9 +176,10 @@ loom {
         }
 
         configureEach {
-            // Dump modified classes automatically.
             systemProperties.put "mixin.debug.export", "true"
-            if (isJbr) jvmArguments.add "-XX:+AllowEnhancedClassRedefinition"
+            if (isJbr) {
+                jvmArguments.add "-XX:+AllowEnhancedClassRedefinition"
+            }
         }
     }
 }
@@ -216,8 +191,7 @@ base {
 }
 
 if (needsMixinBootstrap) {
-    // loom 的 forge.mixinConfig 会连 --mixin.config 一起注册，这里只补清单项：
-    // MixinBootstrap 启动 Mixin 之后按 MixinConfigs 清单属性加载配置。
+    // MixinBootstrap 从清单中读取配置文件名。
     tasks.named("jar", Jar) {
         manifest {
             attributes("MixinConfigs": "${modId}.mixins.json")
@@ -235,9 +209,7 @@ java {
 
 tasks.withType(JavaCompile).configureEach { JavaCompile task ->
     task.options.encoding = "UTF-8"
-    // Match the era toolchain bytecode target explicitly, so old nodes (Java 8) are
-    // compiled with the right target rather than a newer toolchain's default.
-    // `--release` only exists from JDK 9 on, so Java 8 nodes use source/target instead.
+    // JDK 8 的编译器不支持 --release 参数。
     if (javaToolchain >= 9) {
         task.options.release.set(javaRelease)
     } else {
@@ -304,12 +276,10 @@ artifacts {
     archives tasks.sourcesJar
 }
 
-// Setup server default settings.
 tasks.named("runServer") {
     defaultCharacterEncoding = "UTF-8"
 
     doFirst {
-        // Agree eula before server init.
         file("${project.projectDir}/runs/server/eula.txt").with { File f -> {
             if (!f.exists()) {
                 f.parentFile.mkdirs()

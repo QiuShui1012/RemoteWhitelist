@@ -10,14 +10,7 @@ import net.minecraftforge.fml.config.ModConfig;
 //$$ import org.apache.logging.log4j.Logger;
 //#endif
 
-/**
- * Forge 侧入口（1.14–1.20.6）：注册配置并把生命周期事件转发给平台无关的
- * {@link RemoteWhitelist} 核心。
- *
- * <p>Forge 的服务端事件类换过三次包名，因此按下界分成三段；命令注册在 1.14/1.15 上
- * 还没有 {@code RegisterCommandsEvent}，改为在 {@code FMLServerStartingEvent} 里
- * 取 dispatcher。</p>
- */
+/** Forge 入口，注册配置、生命周期事件和命令。 */
 @Mod(RemoteWhitelist.MOD_ID)
 public final class RemoteWhitelistMod {
 
@@ -34,16 +27,10 @@ public final class RemoteWhitelistMod {
     }
 
     //#if MC < 1_15_02
-    //$$ /**
-    //$$  * 1.14.4 的 Forge 自身不带 Mixin（1.15.2 起才随游戏提供），本节点只能靠用户安装的
-    //$$  * MixinBootstrap 启动 Mixin。缺了它 {@code PlayerListMixin} 不会生效，而 Forge 侧又
-    //$$  * 不存在能在原版白名单判定之前介入的事件，因此这里显式提示一次。
-    //$$  */
+    //$$ /** 1.14.4 不提供 Mixin，缺少 MixinBootstrap 时远程白名单无法拦截登录。 */
     //$$ private static void warnIfMixinMissing() {
-    //$$     try {
-    //$$         Class.forName("org.spongepowered.asm.mixin.MixinEnvironment", false,
-    //$$             RemoteWhitelistMod.class.getClassLoader());
-    //$$     } catch (ClassNotFoundException e) {
+    //$$     if (RemoteWhitelistMod.class.getResource(
+    //$$         "/org/spongepowered/asm/mixin/MixinEnvironment.class") == null) {
     //$$         RemoteWhitelistMod.LOGGER.error(
     //$$             "Mixin is missing: Forge 1.14.4 does not ship Mixin, so this mod needs "
     //$$                 + "MixinBootstrap (https://modrinth.com/mod/mixinbootstrap) installed in the "

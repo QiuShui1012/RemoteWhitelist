@@ -4,16 +4,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 
 /**
- * {@code JsonParser} 解析入口的 pattern 定义。
- *
- * <p>静态方法 {@code JsonParser.parseString} 是 gson 2.8.6 才加入的，而 1.14.4–1.17.1
- * 携带的是 gson 2.8.0；在这些版本上只能用实例方法（其解析为宽松模式）。解析失败时
- * 两者都抛出 {@code JsonParseException}，调用方应按该类型捕获。</p>
- *
- * <p>{@link #parse(String)} 带 {@link Pattern}，是预处理器的 pattern 定义：源码里直接写
- * {@code JsonParser.parseString(text)}，为旧版本预处理时会被替换成
- * {@code new JsonParser().parse(text)}。保留为 public 是给整文件覆盖的
- * {@code versions/} 源码用的，那些文件直接调用它。</p>
+ * 为平台专用源码提供统一的 JSON 解析入口。
+ * 预处理器也会将共享源码中的静态调用替换为旧版 Gson 支持的实例方法。
  */
 public final class Jsons {
 
@@ -21,13 +13,15 @@ public final class Jsons {
     }
 
     /**
-     * pattern 定义。
+     * 解析 JSON 文本。
      *
+     * @param text 合法 JSON 文本
+     * @return 解析后的 JSON 元素
      * @throws com.google.gson.JsonParseException 文本不是合法 JSON 时
      */
     @Pattern
     public static JsonElement parse(String text) {
-        //#if MC >= 11802
+        //#if MC >= 1_18_02
         return JsonParser.parseString(text);
         //#else
         //$$ return new JsonParser().parse(text);

@@ -5,23 +5,21 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.qiushui1012.mod.remotewhitelist.util.Pattern;
 import com.qiushui1012.mod.remotewhitelist.whitelist.AuthlibUuidLookup;
-import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistManager;
 import com.qiushui1012.mod.remotewhitelist.whitelist.RemoteWhitelistStore;
+import com.qiushui1012.mod.remotewhitelist.whitelist.WhitelistRefresh;
 import com.qiushui1012.mod.remotewhitelist.whitelist.WsReloader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 
-import java.nio.file.Path;
 import java.util.UUID;
 import java.util.function.Predicate;
-import javax.annotation.Nullable;
+
+import org.jspecify.annotations.Nullable;
 
 /**
- * RemoteWhitelist 通过 HTTP 提供的一份 JSON 文档来同步服务器的白名单（配置见
- * {@code remotewhitelist-server.toml}）。配置了 {@code wsUrl} 时还会订阅一个
- * WebSocket，收到匹配事件后触发一次重新拉取。
+ * 通过 HTTP 同步远程白名单，并在收到匹配的 WebSocket 事件时重新拉取。
  *
  * <p>本类是平台无关的核心；各平台的入口类（NeoForge / Forge 的 {@code @Mod} 类、
  * Fabric 的 {@code ModInitializer}）只负责把生命周期事件转发到这里，并调用
@@ -29,10 +27,10 @@ import javax.annotation.Nullable;
  */
 public final class RemoteWhitelist {
 
-    public static final String MOD_ID = "remotewhitelist";
+    static final String MOD_ID = "remotewhitelist";
 
     @Nullable
-    private static volatile RemoteWhitelistManager manager;
+    private static volatile WhitelistRefresh refresh;
 
     @Nullable
     private static volatile WsReloader wsReloader;
@@ -41,13 +39,10 @@ public final class RemoteWhitelist {
     }
 
     /**
-     * 给定的玩家（uuid 与登录名）是否在当前的远程白名单上。匹配参考原版
-     * {@code UserWhiteList}：以 uuid 为主键；uuid 不命中时（离线服上登录 uuid 是按
-     * 离线算法生成的，而远程“仅名字”条目存的是正版 uuid）回退按登录名比对条目名。
-     * 远程白名单为空（此时只有原版白名单生效）时返回 {@code false}。
+     * 优先按 UUID 匹配。离线服务器收到的 UUID 可能与正版账号不同，因此还要核对登录名。
      */
     public static boolean isRemoteWhitelisted(UUID uuid, String name) {
-        RemoteWhitelistManager current = RemoteWhitelist.manager;
+        WhitelistRefresh current = RemoteWhitelist.refresh;
         if (current == null) {
             return false;
         }
@@ -56,50 +51,41 @@ public final class RemoteWhitelist {
     }
 
     /** 服务端启动时调用：读取配置并启动拉取与（可选的）WebSocket 订阅。 */
-    public static synchronized void onServerStarted(MinecraftServer server) {
-        if (RemoteWhitelist.manager != null) {
+    static synchronized void onServerStarted(MinecraftServer server) {
+        if (RemoteWhitelist.refresh != null) {
             return;
         }
         RemoteWhitelistConfig config = Config.snapshot();
-        Path cacheFile = Config.cacheFile();
-        RemoteWhitelistManager created = new RemoteWhitelistManager(
-            RemoteWhitelist.configAccess(config, cacheFile),
-            new RemoteWhitelistStore(cacheFile),
-            new AuthlibUuidLookup(server, config.lookupRetries())
+        WhitelistRefresh created = new WhitelistRefresh(
+            config,
+            new RemoteWhitelistStore(Config.cacheFile()),
+            new AuthlibUuidLookup(server, config.lookupRetries)
         );
         created.start();
-        RemoteWhitelist.manager = created;
-        if (!config.wsUrl().trim().isEmpty()) {
-            //#if JAVA >= 11
-            WsReloader reloader = new com.qiushui1012.mod.remotewhitelist.whitelist.WebSocketReloader(
-                config.wsUrl(), config.wsApiKey(), config.wsEventTypes(), config.wsReconnect(),
-                created::refreshNow);
-            //#else
-            //$$ WsReloader reloader = new com.qiushui1012.mod.remotewhitelist.whitelist.LegacyWebSocketReloader(
-            //$$     config.wsUrl(), config.wsApiKey(), config.wsEventTypes(), config.wsReconnect(),
-            //$$     created::refreshNow);
-            //#endif
+        RemoteWhitelist.refresh = created;
+        if (config.enabled() && config.subscription.enabled()) {
+            WsReloader reloader = WsReloader.create(config.subscription, created::refreshNow);
             RemoteWhitelist.wsReloader = reloader;
             reloader.start();
         }
     }
 
     /** 服务端停止时调用。可安全地多次调用。 */
-    public static synchronized void onServerStopping() {
+    static synchronized void onServerStopping() {
         WsReloader reloader = RemoteWhitelist.wsReloader;
         RemoteWhitelist.wsReloader = null;
         if (reloader != null) {
             reloader.close();
         }
-        RemoteWhitelistManager current = RemoteWhitelist.manager;
-        RemoteWhitelist.manager = null;
+        WhitelistRefresh current = RemoteWhitelist.refresh;
+        RemoteWhitelist.refresh = null;
         if (current != null) {
             current.stop();
         }
     }
 
     /** 注册 {@code /remotewhitelist reload|status|query}。 */
-    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+    static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         Predicate<CommandSourceStack> admin = RemoteWhitelist.adminPermission();
         dispatcher.register(Commands.literal(RemoteWhitelist.MOD_ID)
             .then(Commands.literal("reload")
@@ -115,7 +101,7 @@ public final class RemoteWhitelist {
     }
 
     private static int reload(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = RemoteWhitelist.manager;
+        WhitelistRefresh current = RemoteWhitelist.refresh;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
@@ -126,12 +112,12 @@ public final class RemoteWhitelist {
     }
 
     private static int status(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = RemoteWhitelist.manager;
+        WhitelistRefresh current = RemoteWhitelist.refresh;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
         }
-        RemoteWhitelistManager.Status status = current.status();
+        WhitelistRefresh.Status status = current.status();
         RemoteWhitelist.sendSuccess(context,
             "Remote whitelist: " + status.size + " entr" + (status.size == 1 ? "y" : "ies")
                 + (status.degraded ? " (from cache)" : "")
@@ -141,7 +127,7 @@ public final class RemoteWhitelist {
     }
 
     private static int query(CommandContext<CommandSourceStack> context) {
-        RemoteWhitelistManager current = RemoteWhitelist.manager;
+        WhitelistRefresh current = RemoteWhitelist.refresh;
         if (current == null) {
             context.getSource().sendFailure(Component.literal("Remote whitelist is not running"));
             return 0;
@@ -178,7 +164,7 @@ public final class RemoteWhitelist {
     }
 
     /**
-     * pattern 定义：{@code Component.literal(message)} 在 1.19 之前的等价写法。
+     * 预处理器用此方法将文本组件转换成当前版本支持的形式。
      *
      * <p>{@code Component.literal} 是 1.19 才加入的，更早的版本要用 {@code TextComponent}
      * 的构造器（该构造器在 1.19 被移除）。源码里直接写 {@code Component.literal(message)}，
@@ -191,36 +177,5 @@ public final class RemoteWhitelist {
         //#else
         //$$ return new net.minecraft.network.chat.TextComponent(message);
         //#endif
-    }
-
-    private static RemoteWhitelistManager.ConfigAccess configAccess(
-        RemoteWhitelistConfig config, Path cacheFile
-    ) {
-        return new RemoteWhitelistManager.ConfigAccess() {
-            @Override
-            public boolean enabled() {
-                return config.enabled();
-            }
-
-            @Override
-            public String url() {
-                return config.url();
-            }
-
-            @Override
-            public String format() {
-                return config.format();
-            }
-
-            @Override
-            public int pollIntervalSeconds() {
-                return config.pollIntervalSeconds();
-            }
-
-            @Override
-            public Path cacheFile() {
-                return cacheFile;
-            }
-        };
     }
 }

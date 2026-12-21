@@ -9,10 +9,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
-/**
- * NeoForge 侧入口：注册配置并把生命周期事件转发给平台无关的
- * {@link RemoteWhitelist} 核心。
- */
+/** NeoForge 入口，注册配置、服务端生命周期事件和命令。 */
 @Mod(RemoteWhitelist.MOD_ID)
 public final class RemoteWhitelistMod {
 
@@ -28,27 +25,16 @@ public final class RemoteWhitelistMod {
     }
 
     //#if MC >= 26_00_00
-    /**
-     * 取 26.x 这条线上可用的配置类型。
-     *
-     * <p>26.3（FancyModLoader 12）把 {@code ModConfig.Type} 的常量换了名字：{@code COMMON}
-     * 变成 {@code LOCAL}、{@code SERVER} 变成 {@code SYNCED}。本构件声明支持 26.1–26.3，
-     * 直接写常量会让另一侧在运行时报 {@code NoSuchFieldError}，所以按名字取。</p>
-     *
-     * <p>取的是 {@code COMMON}/{@code LOCAL}（实例级、不同步）而不是
-     * {@code SERVER}/{@code SYNCED}：后者从 26.3 起会把整份配置同步给每个连入的客户端，
-     * 而本配置里有 {@code wsApiKey}。显式传文件名是为了让 26.1–26.3 落在同一个文件上
-     * （否则 26.3 起会变成 {@code remotewhitelist-LOCAL.toml}）。</p>
-     */
+    // 同一构件覆盖 26.1 至 26.3，实例配置从 COMMON 改名为 LOCAL。
+    // 配置包含 wsApiKey，必须选择不向客户端同步的类型。
     private static ModConfig.Type configType() {
-        for (String name : new String[]{"COMMON", "LOCAL"}) {
-            try {
-                return (ModConfig.Type) ModConfig.Type.class.getField(name).get(null);
-            } catch (NoSuchFieldException | IllegalAccessException ignored) {
-                // 这个 era 没有该常量，试下一个候选名。
+        for (ModConfig.Type type : ModConfig.Type.values()) {
+            String name = type.name();
+            if ("LOCAL".equals(name) || "COMMON".equals(name)) {
+                return type;
             }
         }
-        throw new IllegalStateException("ModConfig.Type has neither COMMON nor LOCAL");
+        throw new IllegalStateException("ModConfig.Type has neither LOCAL nor COMMON");
     }
     //#endif
 

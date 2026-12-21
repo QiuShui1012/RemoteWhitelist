@@ -14,17 +14,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * 由原版服务端 authlib 服务支撑的 {@link UuidLookup}。
- *
- * <p>本类复用服务端自身的资料库（profile repository）来解析名字，而不是单独向
- * Mojang 发起 HTTP 请求。某个名字解析失败时按构造参数重试若干次（默认由配置
- * {@code lookupRetries} 决定）。</p>
- *
- * <p>authlib 的接口在目标版本区间里换过三次：1.19.4 及更早的
- * {@code findProfilesByNames} 需要一个 {@code Agent} 参数，并且回调接收
- * {@code GameProfile}；1.20.2–1.20.6 去掉了 {@code Agent}，但回调仍接收
- * {@code GameProfile}；1.21.x 起回调改为接收名字与 uuid，资料库也要从
- * {@code MinecraftServer#services()} 取。三者在下面分别处理。</p>
+ * 用服务器的 authlib 资料库查询玩家 UUID。失败时按 {@code lookupRetries} 限制重试次数。
+ * 1.20 起查询不再接收 {@code Agent}，1.21.9 起成功回调直接提供玩家名和 UUID。
  */
 public final class AuthlibUuidLookup implements UuidLookup {
 
@@ -34,6 +25,12 @@ public final class AuthlibUuidLookup implements UuidLookup {
     private final int retries;
     private final Map<String, Boolean> absent = new ConcurrentHashMap<>();
 
+    /**
+     * 创建服务端资料库解析器。
+     *
+     * @param server 提供资料库的 Minecraft 服务端
+     * @param retries 每个名字在首次查询失败后的重试次数
+     */
     public AuthlibUuidLookup(MinecraftServer server, int retries) {
         this.server = server;
         this.retries = Math.max(0, retries);

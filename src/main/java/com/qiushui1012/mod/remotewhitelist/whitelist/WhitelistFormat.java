@@ -1,12 +1,11 @@
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-
-import javax.annotation.Nullable;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -14,57 +13,39 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.qiushui1012.mod.remotewhitelist.util.Uuids;
+import org.jspecify.annotations.Nullable;
 
 /**
- * 把用户配置的“格式”模板编译成一个遍历器，用于从拉取到的 JSON 数据中提取玩家身份。
- *
- * <p>模板本身也是一个 JSON 文档（默认：
- * {@code [{"name":"<name>","uuid":"<uuid>"}]}）。遍历规则：</p>
- * <ul>
- *     <li><em>数组</em>节点遍历数据中对应位置的数组，为每个元素开启一个新的记录
- *     上下文，并把元素模板套用到该元素上。</li>
- *     <li><em>对象</em>节点负责导航：模板中的每个键都在当前数据对象里查找，再把
- *     子模板套用到对应的值上。</li>
- *     <li>字符串节点等于 {@code "<name>"} 时，把当前数据字符串存为记录中的玩家名。</li>
- *     <li>字符串节点等于 {@code "<uuid>"} 时，把当前数据字符串存为记录中的 uuid。</li>
- * </ul>
- *
- * <p>同一个数组元素（若模板顶层没有数组包裹则为文档根）内出现的每个 name/uuid
- * 占位符都属于同一条记录。每当记录上下文结束或再次遇到 name 时，该记录被输出。
- * 无法解析的 uuid 会从记录中丢弃；是否保留仍缺 uuid 的记录由调用方决定。</p>
+ * 按 JSON 模板提取远程白名单。对象键指定字段位置，数组为每个元素建立独立的玩家记录。
+ * {@code <name>} 和 {@code <uuid>} 在同一记录内可以按任意顺序出现。
+ * 记录结束或再次出现玩家名时输出条目，由刷新任务决定是否需要解析缺失的 UUID。
  *
  * <p>示例：</p>
  * <pre>
  * format  [{"name":"&lt;name&gt;","uuid":"&lt;uuid&gt;"}]
- * data    [{"name":"Alice","uuid":"3c8c..."}]
+ * data    [{"name":"foo","uuid":"3c8c9149-634b-4c20-9eac-5ea55d6e675f"}]
  * result  根列表每个元素对应一条含两个字段的记录
  *
  * format  {"minecraft_ids":["&lt;name&gt;"]}
- * data    {"minecraft_ids":["Alice","Bob"]}
- * result  得到 "Alice" 和 "Bob" 两条无 uuid 的记录（之后向 Mojang 解析）
+ * data    {"minecraft_ids":["foo","bar"]}
+ * result  得到 "foo" 和 "bar" 两条无 UUID 的记录（之后向 Mojang 解析）
  * </pre>
  */
-public final class WhitelistFormat {
+final class WhitelistFormat {
 
     private static final String NAME_PLACEHOLDER = "<name>";
     private static final String UUID_PLACEHOLDER = "<uuid>";
 
-    private final String source;
     private final Node root;
     private final boolean hasUuidPlaceholder;
 
-    private WhitelistFormat(String source, Node root, boolean hasUuidPlaceholder) {
-        this.source = source;
+    private WhitelistFormat(Node root, boolean hasUuidPlaceholder) {
         this.root = root;
         this.hasUuidPlaceholder = hasUuidPlaceholder;
     }
 
-    public String source() {
-        return this.source;
-    }
-
     /** 模板中是否在任意位置提到了 {@code <uuid>}。 */
-    public boolean hasUuidPlaceholder() {
+    boolean hasUuidPlaceholder() {
         return this.hasUuidPlaceholder;
     }
 
@@ -74,7 +55,7 @@ public final class WhitelistFormat {
      *
      * @throws FormatException 当模板不可用时
      */
-    public static WhitelistFormat compile(String template) throws FormatException {
+    static WhitelistFormat compile(String template) throws FormatException {
         Objects.requireNonNull(template, "template");
         final JsonElement parsed;
         try {
@@ -87,14 +68,14 @@ public final class WhitelistFormat {
         if (cursor.names == 0) {
             throw new FormatException("Format must contain at least one <name> placeholder");
         }
-        return new WhitelistFormat(template, root, cursor.uuids > 0);
+        return new WhitelistFormat(root, cursor.uuids > 0);
     }
 
     /**
-     * 按模板遍历 {@code data}，把提取到的玩家记录作为原始条目（名字与可选 uuid）
+     * 按模板遍历 {@code data}，把提取到的玩家记录作为原始条目（名字与可选 UUID）
      * 返回。name 占位符未解析出非空字符串的记录会被跳过。
      */
-    public List<Entry> collectRaw(JsonElement data) {
+    List<Entry> collectRaw(JsonElement data) {
         List<Entry> out = new ArrayList<>();
         RecordContext rootContext = new RecordContext(out);
         this.walk(this.root, data, rootContext);
@@ -102,8 +83,8 @@ public final class WhitelistFormat {
         return out;
     }
 
-    /** 从数据中提取出的原始记录：一个名字，外加数据里提供的 uuid。 */
-    public static final class Entry {
+    /** 从数据中提取出的原始记录：一个名字，外加数据里提供的 UUID。 */
+    static final class Entry {
         private final String name;
         @Nullable
         private final UUID uuid;
@@ -113,13 +94,14 @@ public final class WhitelistFormat {
             this.uuid = uuid;
         }
 
-        public String name() {
+        /** 返回记录中的玩家名字。 */
+        String name() {
             return this.name;
         }
 
-        /** 当格式未要求 uuid 或数据未提供 uuid 时为 null。 */
+        /** 当格式未要求 UUID 或数据未提供 uuid 时为 null。 */
         @Nullable
-        public UUID uuid() {
+        UUID uuid() {
             return this.uuid;
         }
     }
@@ -144,8 +126,8 @@ public final class WhitelistFormat {
                 return;
             }
             JsonObject dataObject = data.getAsJsonObject();
-            for (Node child : objectNode.children) {
-                this.walk(child, dataObject.get(child.key), context);
+            for (Map.Entry<String, Node> child : objectNode.children.entrySet()) {
+                this.walk(child.getValue(), dataObject.get(child.getKey()), context);
             }
         } else if (node instanceof PlaceholderNode) {
             PlaceholderNode placeholder = (PlaceholderNode) node;
@@ -176,12 +158,14 @@ public final class WhitelistFormat {
             if (name.trim().isEmpty()) {
                 return;
             }
-            this.flush();
+            if (this.pendingName != null) {
+                this.flush();
+            }
             this.pendingName = name;
         }
 
         void addUuid(String raw) {
-            UUID uuid = WhitelistFormat.tryParseUuid(raw);
+            UUID uuid = Uuids.tryParse(raw);
             if (uuid != null) {
                 this.pendingUuid = uuid;
             }
@@ -196,26 +180,24 @@ public final class WhitelistFormat {
         }
     }
 
-    private static UUID tryParseUuid(String raw) {
-        return Uuids.tryParse(raw);
+    /** 模板节点只保存解析规则，玩家数据由每次遍历的记录上下文持有。 */
+    private interface Node {
     }
 
-    // ----- 模板节点模型 -------------------------------------------------
+    private static final class ArrayNode implements Node {
+        private final Node element;
 
-    private abstract static class Node {
-        String key;
+        ArrayNode(Node element) {
+            this.element = element;
+        }
     }
 
-    private static final class ArrayNode extends Node {
-        Node element;
+    private static final class ObjectNode implements Node {
+        private final Map<String, Node> children = new LinkedHashMap<>();
     }
 
-    private static final class ObjectNode extends Node {
-        final List<Node> children = new ArrayList<>();
-    }
-
-    private static final class PlaceholderNode extends Node {
-        final boolean name;
+    private static final class PlaceholderNode implements Node {
+        private final boolean name;
 
         PlaceholderNode(boolean name) {
             this.name = name;
@@ -229,19 +211,16 @@ public final class WhitelistFormat {
                 throw new FormatException("Each array in the format must contain exactly one element template, found "
                     + templateArray.size());
             }
-            ArrayNode array = new ArrayNode();
-            array.element = WhitelistFormat.compileNode(templateArray.get(0), cursor);
-            return array;
+            Node element = WhitelistFormat.compileNode(templateArray.get(0), cursor);
+            return new ArrayNode(element);
         }
         if (template.isJsonObject()) {
             ObjectNode object = new ObjectNode();
             JsonObject templateObject = template.getAsJsonObject();
-            // JsonObject.keySet() 直到 Gson 2.8.6 才有，而 1.14~1.16 带的是 2.8.0，
-            // 因此这里统一走 entrySet()。
+            // 旧版 Gson 只提供 entrySet()，没有 keySet()。
             for (Map.Entry<String, JsonElement> entry : templateObject.entrySet()) {
                 Node child = WhitelistFormat.compileNode(entry.getValue(), cursor);
-                child.key = entry.getKey();
-                object.children.add(child);
+                object.children.put(entry.getKey(), child);
             }
             return object;
         }
@@ -267,12 +246,12 @@ public final class WhitelistFormat {
     }
 
     /** 格式模板无法编译时抛出。 */
-    public static final class FormatException extends Exception {
-        public FormatException(String message) {
+    static final class FormatException extends Exception {
+        FormatException(String message) {
             super(message);
         }
 
-        public FormatException(String message, Throwable cause) {
+        FormatException(String message, Throwable cause) {
             super(message, cause);
         }
     }

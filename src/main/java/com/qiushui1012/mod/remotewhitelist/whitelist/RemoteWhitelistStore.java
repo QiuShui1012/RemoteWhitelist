@@ -12,8 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import javax.annotation.Nullable;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -22,13 +20,9 @@ import com.google.gson.JsonParser;
 import com.qiushui1012.mod.remotewhitelist.util.Uuids;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
-/**
- * 远程白名单的内存持有者，外加其磁盘缓存。
- *
- * <p>磁盘缓存保存最近一次成功拉取到的白名单，这样之后某次拉取失败时可以降级到它
- * 而不是清空白名单。该存储内部做了同步，读取方总能观察到一致的快照。</p>
- */
+/** 保存按 UUID 和登录名查询的远程白名单，刷新失败时可从磁盘恢复最近一次成功的结果。 */
 public final class RemoteWhitelistStore {
 
     private static final Logger LOGGER = LogManager.getLogger(RemoteWhitelistStore.class);
@@ -36,38 +30,26 @@ public final class RemoteWhitelistStore {
     @Nullable
     private final Path cacheFile;
 
-    /** uuid -> 当前远程白名单上的玩家身份。 */
     private volatile Map<UUID, PlayerIdentity> byUuid = Collections.emptyMap();
-    /** 小写名字 -> uuid 仍未知的玩家身份。 */
+    // 缓存中缺少 UUID 的条目只能通过登录名查询。
     private volatile Map<String, PlayerIdentity> byName = Collections.emptyMap();
-    private volatile long lastSuccessEpochMillis;
-    private volatile boolean loadedFromCache;
 
+    /** 创建远程白名单存储，并设置可选的缓存文件。 */
     public RemoteWhitelistStore(@Nullable Path cacheFile) {
         this.cacheFile = cacheFile;
     }
 
-    /** 当前远程白名单的快照。白名单未设置时为空。 */
-    public Collection<PlayerIdentity> snapshot() {
-        return Collections.unmodifiableCollection(this.byUuid.values());
-    }
-
-    /** 给定的 uuid 是否在远程白名单上。 */
+    /** 给定的 UUID 是否在远程白名单上。 */
     public boolean contains(UUID uuid) {
         return this.byUuid.containsKey(uuid);
     }
 
-    /** 给定的小写名字是否在远程白名单上。 */
-    public boolean containsName(String name) {
-        return this.byName.containsKey(name.toLowerCase(java.util.Locale.ROOT));
-    }
-
-    /** 给定的玩家名（任意大小写）是否在远程白名单上。 */
+    /** 按登录名查找玩家，忽略大小写。 */
     public boolean containsPlayerName(String name) {
-        if (this.containsName(name)) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (this.byName.containsKey(lower)) {
             return true;
         }
-        String lower = name.toLowerCase(java.util.Locale.ROOT);
         for (PlayerIdentity entry : this.byUuid.values()) {
             if (entry.name().toLowerCase(java.util.Locale.ROOT).equals(lower)) {
                 return true;
@@ -76,24 +58,16 @@ public final class RemoteWhitelistStore {
         return false;
     }
 
-    /** 远程白名单的大小（含已解析 uuid 的条目与尚未解析的名字）。 */
+    /** 远程白名单的大小（含已解析 UUID 的条目与尚未解析的名字）。 */
     public int size() {
         return this.byUuid.size() + this.byName.size();
     }
 
-    public long lastSuccessEpochMillis() {
-        return this.lastSuccessEpochMillis;
-    }
-
-    public boolean loadedFromCache() {
-        return this.loadedFromCache;
-    }
-
     /**
-     * 用给定条目整体替换白名单。可选的 {@code cacheNow} 标志把新状态持久化到磁盘；
-     * 当安装的是降级缓存读取（文件里已经是该状态）时传 {@code false}。
+     * 用给定条目整体替换白名单。可选的 {@code cacheNow} 标志把新状态写入磁盘；
+     * 从缓存文件加载已有状态时传 {@code false}。
      */
-    public synchronized void replaceAll(Collection<PlayerIdentity> entries, boolean cacheNow) {
+    synchronized void replaceAll(Collection<PlayerIdentity> entries, boolean cacheNow) {
         Map<UUID, PlayerIdentity> uuidMap = new LinkedHashMap<>();
         Map<String, PlayerIdentity> nameMap = new LinkedHashMap<>();
         for (PlayerIdentity entry : entries) {
@@ -106,7 +80,6 @@ public final class RemoteWhitelistStore {
         }
         this.byUuid = Collections.unmodifiableMap(uuidMap);
         this.byName = Collections.unmodifiableMap(nameMap);
-        this.lastSuccessEpochMillis = System.currentTimeMillis();
         if (cacheNow) {
             this.writeCache(uuidMap, nameMap);
         }
@@ -114,14 +87,17 @@ public final class RemoteWhitelistStore {
 
     /**
      * 加载磁盘缓存（若存在）。磁盘上有先前成功拉取的结果时返回 {@code true}，否则
-     * 返回 {@code false}。该方法从不抛异常。
+     * 返回 {@code false}；文件访问或 JSON 内容异常时记录日志并返回 {@code false}。
      */
-    public synchronized boolean loadFromCache() {
+    synchronized boolean loadFromCache() {
         Path file = this.cacheFile;
-        if (file == null || !Files.isRegularFile(file)) {
+        if (file == null) {
             return false;
         }
         try {
+            if (!Files.isRegularFile(file)) {
+                return false;
+            }
             String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(text).getAsJsonObject();
             JsonElement players = root.get("players");
@@ -143,11 +119,10 @@ public final class RemoteWhitelistStore {
                 parsed.add(new PlayerIdentity(name.getAsString(), parsedUuid));
             }
             this.replaceAll(parsed, false);
-            this.loadedFromCache = true;
             RemoteWhitelistStore.LOGGER.info(
                 "Remote whitelist loaded {} entries from cache {}", parsed.size(), file);
             return true;
-        } catch (IOException | JsonParseException | IllegalStateException e) {
+        } catch (IOException | JsonParseException | IllegalStateException | SecurityException e) {
             RemoteWhitelistStore.LOGGER.warn(
                 "Failed to read remote whitelist cache {}: {}", file, e.toString());
             return false;
@@ -160,8 +135,9 @@ public final class RemoteWhitelistStore {
             return;
         }
         try {
-            if (file.getParent() != null) {
-                Files.createDirectories(file.getParent());
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
             }
             JsonObject root = new JsonObject();
             root.addProperty("lastSuccess", System.currentTimeMillis());
@@ -174,7 +150,7 @@ public final class RemoteWhitelistStore {
             }
             root.add("players", players);
             Files.write(file, root.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
+        } catch (IOException | SecurityException e) {
             RemoteWhitelistStore.LOGGER.warn(
                 "Failed to write remote whitelist cache {}: {}", file, e.toString());
         }

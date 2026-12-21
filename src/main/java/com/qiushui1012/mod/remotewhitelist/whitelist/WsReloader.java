@@ -1,5 +1,8 @@
 package com.qiushui1012.mod.remotewhitelist.whitelist;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -10,37 +13,44 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
-import javax.annotation.Nullable;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 
 /**
- * WebSocket 订阅的公共骨架：事件类型过滤、重连退避与生命周期管理。
- *
- * <p>事件类型从文本消息中提取：消息若是 JSON，取 {@code type} 字段（没有时取
- * {@code event} 字段）；否则整条消息作为事件类型。事件列表为空时任意消息都触发。</p>
- *
- * <p>断线后可自动重连（由开关控制）。重连等待按指数退避：第 1 次在 0.5–1s 之间随机，
- * 此后每次翻倍，第 6 次起封顶在 30–60s 之间随机；重连成功后计数归零。</p>
- *
- * <p>具体连接由运行期可用的传输方式实现：Java 11+ 使用 JDK 的
- * {@code java.net.http.WebSocket}（{@link WebSocketReloader}），Java 8 使用
- * netty 的 WebSocket 客户端（{@link LegacyWebSocketReloader}）。</p>
+ * 按事件类型过滤 WebSocket 消息，并在断线后按配置重连。
+ * JSON 消息优先使用 {@code type}，缺失时使用 {@code event}。纯文本直接作为事件类型。
+ * 重连间隔带有随机偏移，避免大量服务器同时向同一地址发起重连。
  */
 public abstract class WsReloader {
 
     protected static final Logger LOGGER = LogManager.getLogger(WsReloader.class);
 
-    private final String url;
-    private final String apiKey;
-    private final Set<String> eventTypes;
+    /** 每次重连复用同一份只读设置，避免在后台线程读取平台的配置对象。 */
+    public static final class Settings {
+        private final String url;
+        private final String apiKey;
+        private final Set<String> eventTypes;
+        private final boolean reconnect;
+
+        public Settings(String url, String apiKey, List<? extends String> eventTypes, boolean reconnect) {
+            this.url = url.trim();
+            this.apiKey = apiKey;
+            this.eventTypes = Collections.unmodifiableSet(new HashSet<>(eventTypes));
+            this.reconnect = reconnect;
+        }
+
+        public boolean enabled() {
+            return !this.url.isEmpty();
+        }
+    }
+
+    private final Settings settings;
     private final Runnable onEvent;
-    private final boolean reconnect;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "RemoteWhitelist-WsReconnect");
         thread.setDaemon(true);
@@ -52,21 +62,22 @@ public abstract class WsReloader {
     @Nullable
     private ScheduledFuture<?> pendingReconnect;
 
-    protected WsReloader(String url, String apiKey, List<String> eventTypes, boolean reconnect,
-        Runnable onEvent) {
-        this.url = url;
-        this.apiKey = apiKey;
-        this.eventTypes = Collections.unmodifiableSet(new HashSet<>(eventTypes));
-        this.reconnect = reconnect;
+    WsReloader(Settings settings, Runnable onEvent) {
+        this.settings = settings;
         this.onEvent = onEvent;
     }
 
-    protected final String url() {
-        return this.url;
+    /** Java 8 使用游戏自带的 Netty；较新版本使用 JDK 的 WebSocket 客户端。 */
+    public static WsReloader create(Settings settings, Runnable onEvent) {
+        //#if JAVA >= 11
+        return new WebSocketReloader(settings, onEvent);
+        //#else
+        //$$ return new LegacyWebSocketReloader(settings, onEvent);
+        //#endif
     }
 
     protected final String apiKey() {
-        return this.apiKey;
+        return this.settings.apiKey;
     }
 
     protected final boolean isClosed() {
@@ -75,7 +86,7 @@ public abstract class WsReloader {
 
     /** 异步建立连接；连接过程在后台线程进行，不阻塞调用方。 */
     public final void start() {
-        this.scheduler.execute(this::connect);
+        this.scheduler.execute(this::tryConnect);
     }
 
     /** 关闭连接并停止重连。可安全地多次调用。 */
@@ -94,19 +105,41 @@ public abstract class WsReloader {
     }
 
     /** 建立连接。在后台线程上调用，可以阻塞。 */
-    protected abstract void connect();
+    protected abstract void connect(URI uri) throws IOException, InterruptedException;
+
+    private void tryConnect() {
+        if (this.closed) {
+            return;
+        }
+        try {
+            URI uri = new URI(this.settings.url);
+            if (uri.getHost() == null || !("ws".equalsIgnoreCase(uri.getScheme())
+                || "wss".equalsIgnoreCase(uri.getScheme()))) {
+                WsReloader.LOGGER.warn("Invalid wsUrl: expected a ws:// or wss:// address with a host");
+                return;
+            }
+            this.connect(uri);
+        } catch (URISyntaxException e) {
+            WsReloader.LOGGER.warn("Invalid wsUrl at index {}: {}", e.getIndex(), e.getReason());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException e) {
+            WsReloader.LOGGER.warn("Failed to connect to the whitelist WebSocket", e);
+            this.scheduleReconnect();
+        }
+    }
 
     /** 关闭底层连接。可安全地多次调用。 */
     protected abstract void abort();
 
     /** 连接（或重连）成功时调用，重置退避计数。 */
-    protected final void onConnected() {
+    protected final synchronized void onConnected() {
         this.reconnectAttempt = 0;
     }
 
     /** 连接断开或出错时调用，按配置安排一次重连。 */
     protected final void scheduleReconnect() {
-        if (!this.reconnect) {
+        if (!this.settings.reconnect) {
             return;
         }
         synchronized (this) {
@@ -116,23 +149,20 @@ public abstract class WsReloader {
             this.reconnectAttempt++;
             long delayMillis = WsReloader.reconnectDelayMillis(this.reconnectAttempt);
             WsReloader.LOGGER.info(
-                "Reconnecting to WebSocket {} in {} ms (attempt {})",
-                this.url, delayMillis, this.reconnectAttempt);
+                "Reconnecting to whitelist WebSocket in {} ms (attempt {})", delayMillis, this.reconnectAttempt);
             this.pendingReconnect = this.scheduler.schedule(() -> {
                 synchronized (WsReloader.this) {
                     this.pendingReconnect = null;
                 }
-                this.connect();
+                this.tryConnect();
             }, delayMillis, TimeUnit.MILLISECONDS);
         }
     }
 
     private static long reconnectDelayMillis(int attempt) {
         if (attempt >= 6) {
-            // 第 6 次及以后封顶：30–60s 随机
             return ThreadLocalRandom.current().nextLong(30_000L, 60_001L);
         }
-        // 第 n 次（1..5）：[0.5s·2^(n-1), 1s·2^(n-1)]
         long base = 500L << (attempt - 1);
         return ThreadLocalRandom.current().nextLong(base, base * 2 + 1);
     }
@@ -143,7 +173,7 @@ public abstract class WsReloader {
         if (eventType == null) {
             return;
         }
-        if (!this.eventTypes.isEmpty() && !this.eventTypes.contains(eventType)) {
+        if (!this.settings.eventTypes.isEmpty() && !this.settings.eventTypes.contains(eventType)) {
             return;
         }
         WsReloader.LOGGER.info(
@@ -172,6 +202,7 @@ public abstract class WsReloader {
             }
             return type != null && type.isJsonPrimitive() ? type.getAsString() : trimmed;
         } catch (JsonParseException e) {
+            WsReloader.LOGGER.debug("Treating a non-JSON WebSocket event as text: {}", e.getMessage());
             return trimmed;
         }
     }
