@@ -37,7 +37,7 @@ jobs:
     with:
       mod_name: "${{ needs.setup.outputs.mod_name }}"
       versions: "${{ needs.setup.outputs.versions }}"
-      version_type: beta
+      version_type: alpha
 
   checkstyle:
     name: Check Style
