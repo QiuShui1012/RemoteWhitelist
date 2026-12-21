@@ -210,7 +210,7 @@ loom {
 }
 
 base {
-    archivesName = "${project.parent.property("mod.archives_base_name")}-${project.property("dependencies.minecraft_version")}-${modPlatform}"
+    archivesName = "${project.parent.property("mod.archives_base_name")}-${project.name}"
     group = "${project.property("mod.maven_group")}"
     version = project.getVersion(project.parent)
 }
